@@ -208,7 +208,7 @@ while Y2Reborn's `crates/y2p-contract` (the record types the platform and Reborn
 same files as Y2Linux's `platform/crates/y2p-contract`; change the crate in Y2Linux only and copy it
 with `sync-contract`.
 
-After every successful `build`, `out/` keeps only the workspace, the two newest release outputs
+After every successful `build` and `publish`, `out/` keeps only the workspace, the two newest release outputs
 (always including the newest published one) and the archives (`deep-sleep-final`, `rea`,
 `screenshots`); unused locked build environments in `.cache` go too. A build folder that the
 workspace still uses is never deleted. Preview with `release.py prune --dry-run`.

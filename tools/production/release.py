@@ -600,6 +600,8 @@ def publish(args):
     (release / 'published.json').write_text(json.dumps({'tag': tag, 'title': args.title}) + '\n')
     print(f'published {tag}: uploaded {len(upload)}; latest serves it')
     prune_github(args.keep_github)
+    # This release is now the base of the next update: the base it replaces goes from out/ as well.
+    prune(args.keep)
 
 
 def main():
@@ -625,6 +627,7 @@ def main():
     p.add_argument('--title', required=True)
     p.add_argument('--notes', required=True, help='release notes (Markdown file)')
     p.add_argument('--keep-github', type=int, default=GITHUB_KEEP, help='GitHub releases kept afterwards')
+    p.add_argument('--keep', type=int, default=2, help='release outputs kept in out/ afterwards')
     p.add_argument('--yes', action='store_true')
     p = sub.add_parser('github-prune', help='delete all but the newest GitHub releases (git tags stay)')
     p.add_argument('--keep', type=int, default=GITHUB_KEEP)
