@@ -5,6 +5,7 @@
     release.py build --label 52            # resumes out/build; --clean starts over
     release.py publish --label 52 --title "Y2Linux 1.0 Beta 3" --notes notes.md --yes
     release.py prune --dry-run
+    release.py github-prune --dry-run      # keep the 10 newest GitHub releases (publish does this itself)
     release.py sync-contract               # copy y2p-contract into Y2Reborn (then commit Y2Reborn)
 
 `build` never touches GitHub or a device. It resumes the one build workspace
@@ -17,9 +18,12 @@ absolute paths, symlinks and library search paths of its origin (Beta 2's
 build still used libraries of build 34). `build` also refuses to start while
 Y2Reborn's copy of the shared contract crate differs from Y2Linux's
 (platform/crates/y2p-contract; `sync-contract` copies it). `publish` tags and pushes
-both repositories and creates the GitHub release; it re-uploads the large
-third-party source archive and the Linux source only when they changed and
-links the identical files of the release that carries them otherwise.
+both repositories and creates the GitHub release with every file it needs,
+the source archives included, then keeps only the newest GitHub releases
+(github-prune). Until 9.3.42 a release linked source archives of the release
+that first carried them (baseline-120 held the kernel and toolchain sources of
+every later one); github-prune moves such an archive to a kept release before
+the release that carries it goes.
 """
 import argparse
 import concurrent.futures
@@ -143,6 +147,9 @@ def bump(args):
     assert count == 1, 'Reborn Cargo.toml version'
     cargo.write_text(text)
     subprocess.run(['cargo', 'update', '--workspace', '--offline'], cwd=REBORN, check=True)
+    # The version is in every workspace crate's build hash: the old version's host build output would stay
+    # forever (Y2Reborn's target/debug reached 197 GB over 132 versions, 2026-11-28).
+    subprocess.run(['cargo', 'clean', '--offline', '--profile', 'dev'], cwd=REBORN, check=True)
     print(f'{old} -> {args.version}, sequence {identity["update_sequence"]}, root {identity["rootfs_version"]}.\n'
           'Review, run the checks, commit both repositories, then: release.py build --label <N>')
 
@@ -297,7 +304,7 @@ def build(args):
     note = legal_info / 'THIRD-PARTY-SOURCES.txt'
     note.write_text(f'The package sources listed in manifest.csv and host-manifest.csv, except this project\'s own '
                     f'packages (sources/{", sources/".join(own)}), are in {third_name} '
-                    f'(SHA-256 {sha256(assets / third_name)}), attached to or linked from this release.\n')
+                    f'(SHA-256 {sha256(assets / third_name)}), attached to this release.\n')
     # glibc and GCC's runtime libraries come from the prebuilt Bootlin toolchain,
     # whose sources legal-info does not save (V1 readiness A7).
     sys.path.insert(0, str(PROJECT))  # run as a script: tools/ is not on the path
@@ -306,7 +313,7 @@ def build(args):
     shutil.copy2(toolchain, assets / toolchain.name)
     with note.open('a') as stream:
         stream.write(f'glibc and the GCC runtime libraries come from the prebuilt Bootlin toolchain; their sources '
-                     f'are in {toolchain.name} (SHA-256 {sha256(toolchain)}), attached to or linked from this release.\n')
+                     f'are in {toolchain.name} (SHA-256 {sha256(toolchain)}), attached to this release.\n')
     deterministic_tar(assets / f'Y2Linux-{version}-sources-buildroot-legal-info.tar', legal_info,
                       [path.name for path in legal_info.iterdir() if path.name not in ('sources', 'host-sources')]
                       + [f'sources/{name}' for name in own], epoch)
@@ -450,15 +457,65 @@ def prune(keep=2, dry_run=False):
 
 # ---------------------------------------------------------------- publish
 
-def published_assets():
-    """name -> (release tag, download url, digest) for every asset already on GitHub."""
-    pages = subprocess.check_output(['gh', 'api', '--paginate', f'repos/{REPO}/releases', '--jq', '.[]|@json'], text=True)
-    found = {}
-    for release in map(json.loads, pages.splitlines()):
-        for asset in release['assets']:
-            found.setdefault(asset['name'], (release['tag_name'], asset['browser_download_url'],
-                                             (asset.get('digest') or '').removeprefix('sha256:'), asset['size']))
-    return found
+GITHUB_KEEP = 10
+DOWNLOAD = re.compile(rf'/{re.escape(REPO)}/releases/download/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)')
+
+
+def gh(*args):
+    subprocess.run(['gh', *map(str, args)], check=True)
+
+
+def github_releases():
+    """Every published (non-draft) GitHub release, newest first."""
+    pages = subprocess.check_output(['gh', 'api', '--paginate', f'repos/{REPO}/releases', '--jq', '.[]|@json'],
+                                    text=True)
+    releases = [release for release in map(json.loads, pages.splitlines()) if not release['draft']]
+    return sorted(releases, key=lambda release: release['published_at'], reverse=True)
+
+
+def prune_github(keep=GITHUB_KEEP, dry_run=False):
+    """Keep the `keep` newest GitHub releases; delete the older ones (their git tags stay).
+
+    A kept release of 9.3.42 or earlier may link a source archive that an older
+    release carries. Before that release goes, the archive is copied to the
+    newest kept release that links it and the text of every kept release is
+    pointed there: no kept release loses its sources.
+    """
+    releases = github_releases()
+    kept, doomed = releases[:keep], releases[keep:]
+    doomed_tags = {release['tag_name'] for release in doomed}
+    moves = {}  # (tag that carries it, asset) -> kept tag it moves to; newest linking release first
+    for release in kept:
+        for tag, name in DOWNLOAD.findall(release['body'] or ''):
+            if tag in doomed_tags:
+                moves.setdefault((tag, name), release['tag_name'])
+    carried = {release['tag_name']: {asset['name'] for asset in release['assets']} for release in kept}
+    for (old, name), new in sorted(moves.items()):
+        print(f'{"would move" if dry_run else "moving"} {name}: {old} -> {new}')
+        if dry_run or name in carried[new]:
+            continue
+        with tempfile.TemporaryDirectory(prefix='y2-release-asset-') as folder:
+            gh('release', 'download', old, '-R', REPO, '-p', name, '-D', folder)
+            gh('release', 'upload', new, '-R', REPO, Path(folder) / name)
+    for release in kept:
+        body = release['body'] or ''
+        text = body
+        for (old, name), new in moves.items():
+            text = text.replace(f'/download/{old}/{name}) (attached to `{old}`)',
+                                f'/download/{new}/{name}) (attached to `{new}`)')
+            text = text.replace(f'/download/{old}/{name}', f'/download/{new}/{name}')
+        if text != body:
+            print(f'{"would point" if dry_run else "pointing"} {release["tag_name"]} at the moved sources')
+            if not dry_run:
+                with tempfile.NamedTemporaryFile('w', suffix='.md', prefix='y2-notes-') as notes:
+                    notes.write(text)
+                    notes.flush()
+                    gh('release', 'edit', release['tag_name'], '-R', REPO, '--notes-file', notes.name)
+    for release in doomed:
+        print(f'{"would delete" if dry_run else "deleting"} release {release["tag_name"]} ({release["name"]})')
+        if not dry_run:
+            gh('release', 'delete', release['tag_name'], '-R', REPO, '--yes')
+    return [release['tag_name'] for release in kept], sorted(doomed_tags), moves
 
 
 # The release text is read on GitHub and inside updaters such as the community Innioasis Updater,
@@ -520,24 +577,11 @@ def publish(args):
     if any(not (name.startswith('docs/') or name == 'readme.md') for name in after):
         raise SystemExit(f'Y2Linux changed more than documentation since the build: {after}')
 
-    assets = release / 'assets'
-    existing = published_assets()
-    upload, linked = [], []
-    for path in sorted(assets.iterdir()):
-        known = existing.get(path.name)
-        if (path.name.startswith(('Y2Linux-sources-third-party-', 'Y2Linux-sources-toolchain-')) or
-                re.fullmatch(r'linux-[\d.]+\.tar\.xz', path.name)):
-            if known and known[3] == path.stat().st_size and known[2] in ('', sha256(path)):
-                linked.append((path, known))
-                continue
-        upload.append(path)
+    # Every release carries all its files, the source archives included: one that links another release's
+    # copy loses its sources when that release is pruned (github-prune).
+    upload = sorted((release / 'assets').iterdir())
     notes = Path(args.notes).read_text().rstrip('\n')
     check_notes(notes)
-    if linked:
-        notes += f'\n\n{GITHUB_ONLY}\n\n## Sources unchanged since an earlier release\n' + ''.join(
-            f'- [`{path.name}`]({url}) (attached to `{where}`), SHA-256 `{sha256(path)}`\n'
-            for path, (where, url, _, _) in linked) + f'\n{GITHUB_ONLY_END}'
-
     notes_file = release / 'release-notes.md'
     notes_file.write_text(notes + '\n')
 
@@ -551,10 +595,11 @@ def publish(args):
                     '--latest', *upload], check=True)
     served = subprocess.run(['curl', '-sSL', f'https://github.com/{REPO}/releases/latest/download/manifest.json'],
                             capture_output=True, check=True).stdout
-    if served != (assets / 'manifest.json').read_bytes():
+    if served != (release / 'assets/manifest.json').read_bytes():
         raise SystemExit('releases/latest does not serve this manifest yet')
     (release / 'published.json').write_text(json.dumps({'tag': tag, 'title': args.title}) + '\n')
-    print(f'published {tag}: uploaded {len(upload)}, linked {len(linked)}; latest serves it')
+    print(f'published {tag}: uploaded {len(upload)}; latest serves it')
+    prune_github(args.keep_github)
 
 
 def main():
@@ -579,10 +624,21 @@ def main():
     p.add_argument('--label', required=True)
     p.add_argument('--title', required=True)
     p.add_argument('--notes', required=True, help='release notes (Markdown file)')
+    p.add_argument('--keep-github', type=int, default=GITHUB_KEEP, help='GitHub releases kept afterwards')
+    p.add_argument('--yes', action='store_true')
+    p = sub.add_parser('github-prune', help='delete all but the newest GitHub releases (git tags stay)')
+    p.add_argument('--keep', type=int, default=GITHUB_KEEP)
+    p.add_argument('--dry-run', action='store_true')
     p.add_argument('--yes', action='store_true')
     args = parser.parse_args()
     if args.command == 'prune':
         prune(args.keep, args.dry_run)
+        return
+    if args.command == 'github-prune':
+        if not (args.dry_run or args.yes):
+            raise SystemExit('deleting GitHub releases is outward-facing: '
+                             'pass --dry-run, or --yes once the owner said so')
+        prune_github(args.keep, args.dry_run)
         return
     {'bump': bump, 'build': build, 'publish': publish, 'sync-contract': sync_contract}[args.command](args)
 
