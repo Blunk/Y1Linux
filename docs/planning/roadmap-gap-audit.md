@@ -10003,3 +10003,25 @@ SD cards are FAT32, exFAT or ext4 and already checked read-only on every admissi
 
 **Gate decision:** source work and an owner test build. Making it the default and publishing are the owner's
 decisions.
+
+## Video decoder memory (CMA and compaction): boundary note — 2026-11-29
+
+**Boundary:** material memory change (kernel memory management and a new reserved region), no new hardware
+subsystem. Trigger: Y2Linux #145. Owner request 2026-11-29 ("do it all and prepare a new release").
+
+**Evidence:** report 0132bce1 (install 4ff97dff, 9.3.42): every film refused by `y2-vdec` at configure (-12, 1 MiB
+frames, 0–1 frames allocated), MemFree 12.8 MB, page cache 798 MB, buddyinfo Normal order 9/10 = 1/0. Reproduced on
+the owner's player on 9.3.42 by reading ~1 GB of files (1080p: `13 frames of 3133440 bytes: -12 after 2 frames`);
+the same clip used the hardware after `drop_caches`. The kernel had neither compaction nor CMA, so nothing could
+rebuild order-9/10 blocks. Reborn itself: 74–88 MB RSS after 23–63 h, no growth.
+
+| Area | Before | Now |
+| --- | --- | --- |
+| Kernel | `CONFIG_COMPACTION`, `CONFIG_CMA`, `CONFIG_DMA_CMA` off | on; `CONFIG_CMA_SIZE_MBYTES=0` (a Kconfig area would land in highmem) |
+| Reserved memory | loader, radio window, ramoops | + `linux,cma`: 128 MiB, `reusable` (movable pages use it), `alloc-ranges` 0x90000000+0x18000000 in lowmem; same in the recovery tree (it may differ only in bootargs); reviewed in `dev_dtb.py` |
+| Video decoder | `dma_alloc_pages` from the buddy allocator | unchanged call; served from the CMA area first, buddy as before on failure |
+| Usable RAM | — | unchanged: the area holds page cache and anonymous movable pages while no film plays |
+| Device checks | — | build 295 on the owner's player: area at 0xa0000000; with 13 MB free and `CmaFree` 0, the 1080p clip decoded in hardware (29 pictures dropped at the start, sound clock exact); music normal. OWED: overnight sleep/drain, a skin switch, long film sessions |
+
+**Gate decision:** release candidate 9.3.43 (build 295), installed on the owner's player. Publishing is the
+owner's decision after the owed sleep check.
