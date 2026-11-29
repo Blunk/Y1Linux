@@ -227,6 +227,18 @@
      "block_export": false,
      "boot_id": "boot-a",
      "cable": "not attached",
+     "changes": [
+      {
+       "at": "<volatile>",
+       "detail": "unsupported_usb_mode",
+       "event": "failed"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "unsupported_usb_mode",
+       "event": "failed"
+      }
+     ],
      "error": null,
      "filesystem_owner": "linux",
      "functions": [],

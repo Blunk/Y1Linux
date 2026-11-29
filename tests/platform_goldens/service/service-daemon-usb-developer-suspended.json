@@ -232,6 +232,23 @@
      "block_export": false,
      "boot_id": "boot-a",
      "cable": "suspended",
+     "changes": [
+      {
+       "at": "<volatile>",
+       "detail": "none to developer, drive false",
+       "event": "setup"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "musb-hdrc.0",
+       "event": "bound"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "suspended",
+       "event": "cable"
+      }
+     ],
      "error": null,
      "filesystem_owner": "linux",
      "functions": [

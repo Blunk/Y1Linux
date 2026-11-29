@@ -166,6 +166,7 @@
      "block_export": false,
      "boot_id": "boot-a",
      "cable": null,
+     "changes": [],
      "error": null,
      "filesystem_owner": "linux",
      "functions": [],

@@ -246,6 +246,23 @@
      "block_export": false,
      "boot_id": "boot-a",
      "cable": "not attached",
+     "changes": [
+      {
+       "at": "<volatile>",
+       "detail": "none to developer, drive false",
+       "event": "setup"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "musb-hdrc.0",
+       "event": "bound"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "not attached",
+       "event": "cable"
+      }
+     ],
      "error": null,
      "filesystem_owner": "linux",
      "functions": [

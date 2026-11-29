@@ -28,6 +28,8 @@ use self::views::*;
 const GADGET: &str = "/sys/kernel/config/usb_gadget/y2";
 const SCHEMA: &str = "org.y2linux.usb-transfer/v1";
 const STABLE_SECONDS: f64 = 60.0;
+/// How many of the service's last decisions usb-transfer.json keeps (`changes`).
+const CHANGES: usize = 12;
 const OLD: &str = "/run/y2/old-storage";
 /// The fixed MTP storages, in their slot order (stable MTP storage IDs).
 const NAMES: [(&str, &str); 4] = [
@@ -72,6 +74,17 @@ pub struct Transfer {
     error: Option<i64>,
     restarts: i64,
     sd_disk: DiskRecord,
+    /// The service's last decisions, oldest first (Y2Linux #117: a connection lost while the screen
+    /// went dark left no trace of what undid it).
+    changes: Vec<Change>,
+}
+
+/// One decision of the service: when (monotonic seconds), what, and about what.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct Change {
+    at: f64,
+    event: &'static str,
+    detail: Option<String>,
 }
 
 /// What the running responder reports in /run/y2/mtp-events.json (a record of another responder
@@ -157,6 +170,7 @@ pub struct UsbService {
     /// A composition with the drive failed to set up or bind: plain MTP until the service restarts
     /// (test build 289: the controller had no endpoint for it and the player had no USB at all).
     disk_failed: bool,
+    changes: std::collections::VecDeque<Change>,
 }
 
 impl UsbService {
@@ -186,7 +200,17 @@ impl UsbService {
             lend_recovered: false,
             disk_pending: false,
             disk_failed: false,
+            changes: std::collections::VecDeque::new(),
         }
+    }
+
+    /// Keep one decision for `changes`; the oldest goes past `CHANGES`.
+    fn note(&mut self, event: &'static str, detail: Option<String>) {
+        let at = (self.root.clock().monotonic() * 10.0).round() / 10.0;
+        if self.changes.len() == CHANGES {
+            self.changes.pop_front();
+        }
+        self.changes.push_back(Change { at, event, detail });
     }
 
     fn child_running(&mut self) -> bool {
@@ -221,6 +245,7 @@ impl UsbService {
             error: activity.error,
             restarts: self.failures,
             sd_disk: self.disk_record.clone(),
+            changes: self.changes.iter().cloned().collect(),
         };
         if self.last_record.as_ref() != Some(&record) {
             atomic_json(&self.root.path("/run/y2/usb-transfer.json"), &record, false)?;
@@ -292,6 +317,7 @@ impl UsbService {
             .and_then(|()| self.attempt(requested, &cable, &name))
         {
             Err(error) => {
+                self.note("failed", Some(error.message()));
                 if std::mem::take(&mut self.disk_pending) {
                     self.disk_failed = true;
                 }
@@ -421,14 +447,22 @@ impl UsbService {
                 self.refresh_generation = self.root.clock().monotonic_ns();
             }
             self.disk_pending = disk;
+            let detail = format!(
+                "{} to {requested}, drive {disk}",
+                self.mode.unwrap_or("none")
+            );
+            self.note("setup", Some(detail));
             self.setup(requested, views, disk)?;
         } else if self.mode == Some("mtp")
             && self.views.as_ref() != Some(&views)
             && self.child_running()
         {
+            let paths: Vec<&str> = views.iter().map(|v| v.path).collect();
+            self.note("views", Some(paths.join(" ")));
             self.reconcile(views)?;
         }
         if self.child.is_some() && !self.child_running() {
+            self.note("responder_exited", None);
             self.stop()?;
             // A responder that served for a minute before dying is a new incident, not another step
             // toward the permanent-failure budget.
@@ -473,6 +507,7 @@ impl UsbService {
                 );
             }
             self.write("UDC", udc)?;
+            self.note("bound", Some(udc.to_owned()));
             self.bound = true;
             self.disk_pending = false;
         }
@@ -484,6 +519,9 @@ impl UsbService {
         let hosted = matches!(cable.as_deref(), Some("configured" | "suspended"));
         if self.previous_cable.as_deref() == Some("configured") && !hosted {
             self.refresh_generation = self.root.clock().monotonic_ns();
+        }
+        if self.previous_cable != *cable {
+            self.note("cable", cable.clone());
         }
         self.previous_cable = cable.clone();
         let mut state = match cable.as_deref() {

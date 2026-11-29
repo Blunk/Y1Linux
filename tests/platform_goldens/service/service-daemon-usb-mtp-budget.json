@@ -412,6 +412,58 @@
      "block_export": false,
      "boot_id": "boot-a",
      "cable": "not attached",
+     "changes": [
+      {
+       "at": "<volatile>",
+       "detail": "none to mtp, drive false",
+       "event": "setup"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "[Errno 2] No such file or directory: '/usr/sbin/umtprd'",
+       "event": "failed"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "none to mtp, drive false",
+       "event": "setup"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "[Errno 2] No such file or directory: '/usr/sbin/umtprd'",
+       "event": "failed"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "none to mtp, drive false",
+       "event": "setup"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "[Errno 2] No such file or directory: '/usr/sbin/umtprd'",
+       "event": "failed"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "none to mtp, drive false",
+       "event": "setup"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "[Errno 2] No such file or directory: '/usr/sbin/umtprd'",
+       "event": "failed"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "none to mtp, drive false",
+       "event": "setup"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "[Errno 2] No such file or directory: '/usr/sbin/umtprd'",
+       "event": "failed"
+      }
+     ],
      "error": null,
      "filesystem_owner": "linux",
      "functions": [],

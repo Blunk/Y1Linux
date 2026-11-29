@@ -237,6 +237,18 @@
      "block_export": false,
      "boot_id": "boot-a",
      "cable": "not attached",
+     "changes": [
+      {
+       "at": "<volatile>",
+       "detail": "none to mtp, drive false",
+       "event": "setup"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "configfs_mount_failed",
+       "event": "failed"
+      }
+     ],
      "error": null,
      "filesystem_owner": "linux",
      "functions": [],

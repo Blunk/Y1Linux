@@ -304,9 +304,35 @@ fn a_gadget_the_kernel_unbound_is_set_up_and_bound_again() {
     assert!(!usb.service.terminal);
     usb.tick();
     usb.descriptors();
-    assert_eq!(usb.tick()["state"], "Ready");
+    let ready = usb.tick();
+    assert_eq!(ready["state"], "Ready");
     assert_eq!(usb.gadget("UDC"), "musb");
     assert_ne!(usb.pid(), first);
+    // The record keeps what happened, so a report shows it after the fact.
+    let events: Vec<&str> = ready["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["event"].as_str().unwrap())
+        .collect();
+    let lost_at = events.iter().position(|e| *e == "failed").unwrap();
+    assert_eq!(ready["changes"][lost_at]["detail"], "gadget_unbound");
+    assert_eq!(&events[lost_at + 1..], ["setup", "bound"]);
+}
+
+#[test]
+fn the_record_keeps_only_the_last_changes() {
+    let mut usb = Usb::new();
+    usb.ready();
+    for _ in 0..20 {
+        usb.fixture.put(&format!("{GADGET}/UDC"), "");
+        usb.tick();
+        usb.tick();
+        usb.descriptors();
+        usb.tick();
+    }
+    let record = usb.tick();
+    assert_eq!(record["changes"].as_array().unwrap().len(), CHANGES);
 }
 
 #[test]
