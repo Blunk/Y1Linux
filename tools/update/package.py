@@ -195,6 +195,37 @@ def build(image, versions, output, private, key_id, sequence, minimum_sequence=0
     return manifest
 
 
+INDEX_SCHEMA = 'org.y2linux.release-index/v1'
+TAG = re.compile(r'[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}')
+
+
+def index_entry(tag, manifest_raw):
+    """The index's record of one published release: its tag and the exact manifest it serves."""
+    manifest = json.loads(manifest_raw)
+    if not TAG.fullmatch(tag):
+        raise ValueError(f'unsafe release tag: {tag!r}')
+    return dict(tag=tag, release_version=manifest['release_version'], sequence=manifest['sequence'],
+                manifest_sha256=hashlib.sha256(manifest_raw).hexdigest())
+
+
+def release_index(output, latest, private, key_id, serial, withdrawn=(), product='Y2'):
+    """Signed release index (releases.json, releases.sig): the release a channel offers (`latest`, from
+    `index_entry`) and the ones withdrawn after publication (`{sequence, release_version, reason}`). The
+    player installs only the manifest this names, from this tag (docs/architecture/platform-update-v1.md)."""
+    if type(serial) is not int or serial < 1:
+        raise ValueError('the index serial is a positive integer')
+    withdrawn = sorted(withdrawn, key=lambda w: w['sequence'])
+    if any(w['sequence'] == latest['sequence'] for w in withdrawn) or len(withdrawn) > 64:
+        raise ValueError('the release on offer cannot be withdrawn')
+    index = dict(schema=INDEX_SCHEMA, product=product, key_id=key_id, serial=serial, latest=latest,
+                 withdrawn=list(withdrawn))
+    raw = canonical(index)
+    output = Path(output)
+    (output / 'releases.json').write_bytes(raw)
+    (output / 'releases.sig').write_bytes(sign(raw, private))
+    return index
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)

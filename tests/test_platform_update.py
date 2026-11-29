@@ -19,7 +19,7 @@ import tempfile
 import unittest
 
 from tools.build.bootimage import pack
-from tools.update.package import build, canonical, keygen, sign
+from tools.update.package import build, canonical, index_entry, keygen, release_index, sign
 
 PROJECT = Path(__file__).resolve().parents[1]
 BOOTIMG, RECOVERY, MISC = 60416*512, 93184*512, 138240*512
@@ -588,6 +588,64 @@ class UpdateTests(unittest.TestCase):
         self.run_core('status', expected=1)
         self.assertEqual((self.root / 'root.img').read_bytes(), self.old)
         self.assertTrue(self.span(BOOTIMG, self.old_boot))
+
+    def index(self, serial=5, tag='baseline-7', withdrawn=(), changes=None):
+        """A signed release index in data/updates/idx naming the pending package's manifest."""
+        folder = self.base / 'idx'
+        folder.mkdir(mode=0o700, exist_ok=True)
+        latest = index_entry(tag, (self.base / 'pending/manifest.json').read_bytes())
+        index = release_index(folder, latest, self.private, 'test', serial, withdrawn)
+        if changes:
+            index.update(changes)
+            raw = canonical(index)
+            (folder / 'releases.json').write_bytes(raw)
+            (folder / 'releases.sig').write_bytes(sign(raw, self.private))
+        return index
+
+    def test_the_release_index_is_signed_and_never_goes_back(self):
+        index = self.index(withdrawn=[dict(sequence=3, release_version='test-v0', reason='broke Wi-Fi')])
+        answer = self.run_core('check-index', '/data/updates/idx')
+        self.assertEqual(answer['latest'], index['latest'])
+        self.assertEqual(answer['withdrawn'][0]['sequence'], 3)
+        self.assertEqual(json.loads((self.base / 'release-index.json').read_text())['serial'], 5)
+        # The pinned manifest is the one the index names.
+        checked = self.run_core('check-manifest', '/data/updates/pending')
+        self.assertEqual(checked['_manifest_sha256'], index['latest']['manifest_sha256'])
+        # An older index is a replay (it could hide a withdrawal); the same or a newer one passes.
+        self.index(serial=4)
+        self.run_core('check-index', '/data/updates/idx', expected=1)
+        self.index(serial=5)
+        self.run_core('check-index', '/data/updates/idx')
+        self.index(serial=9)
+        self.run_core('check-index', '/data/updates/idx')
+        self.assertEqual(json.loads((self.base / 'release-index.json').read_text())['serial'], 9)
+
+    def test_a_forged_or_malformed_release_index_is_refused(self):
+        self.index(serial=10)
+        raw = (self.base / 'idx/releases.json').read_bytes()
+        (self.base / 'idx/releases.json').write_bytes(raw.replace(b'"serial":10', b'"serial":11'))
+        self.run_core('check-index', '/data/updates/idx', expected=1)
+        # A signed manifest is not an index.
+        shutil.copy(self.base / 'pending/manifest.json', self.base / 'idx/releases.json')
+        shutil.copy(self.base / 'pending/manifest.sig', self.base / 'idx/releases.sig')
+        self.run_core('check-index', '/data/updates/idx', expected=1)
+        for changes in (dict(product='Y1'), dict(schema='org.y2linux.release-index/v2'), dict(serial=0)):
+            self.index(serial=10, changes=changes)
+            self.run_core('check-index', '/data/updates/idx', expected=1)
+        latest = dict(self.index(serial=10)['latest'])
+        for bad in (dict(tag='../baseline-7'), dict(tag='a/b'), dict(sequence=0), dict(sequence=101),
+                    dict(manifest_sha256='00'), dict(tag='')):
+            self.index(serial=10, changes=dict(latest={**latest, **bad}))
+            self.run_core('check-index', '/data/updates/idx', expected=1)
+        # The release on offer cannot be listed as withdrawn.
+        self.index(serial=10, changes=dict(withdrawn=[dict(sequence=latest['sequence'])]))
+        self.run_core('check-index', '/data/updates/idx', expected=1)
+        with self.assertRaises(ValueError):
+            release_index(self.base / 'idx', latest, self.private, 'test', 10, [dict(sequence=latest['sequence'])])
+        # Not in the recovery, and nothing was remembered from the refused ones.
+        self.index(serial=10)
+        self.run_core('check-index', '/data/updates/idx', expected=1, recovery=True)
+        self.assertFalse((self.base / 'release-index.json').exists())
 
 
 

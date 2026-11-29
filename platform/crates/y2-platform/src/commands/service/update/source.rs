@@ -21,6 +21,36 @@ pub(super) struct Channel {
     pub(super) name: Option<String>,
     pub(super) manifest_url: ManifestUrl,
     pub(super) allowed_redirect_hosts: Vec<String>,
+    /// The shipped channel's signed release index, unless the owner names a manifest of their own.
+    pub(super) index: Option<ReleaseIndex>,
+}
+
+/// Where the channel's signed release index lies (`releases.json`, `releases.sig`) and where one
+/// release's files lie by its tag (`{tag}` in `release_url`, which ends in `manifest.json`).
+pub(super) struct ReleaseIndex {
+    pub(super) index_url: String,
+    pub(super) release_url: String,
+}
+
+impl ReleaseIndex {
+    /// The folder the index's files are fetched from.
+    pub(super) fn base(&self) -> std::result::Result<String, String> {
+        match self.index_url.strip_suffix("releases.json") {
+            Some(_) => download::base_url(&format!(
+                "{}manifest.json",
+                &self.index_url[..self.index_url.len() - "releases.json".len()]
+            )),
+            None => Err("HTTPS_release_index_URL_required".into()),
+        }
+    }
+
+    /// The folder of the release with this tag (a tag the core checked: letters, digits, `._-`).
+    pub(super) fn release(&self, tag: &str) -> std::result::Result<String, String> {
+        if !self.release_url.contains("{tag}") {
+            return Err("release_URL_without_tag".into());
+        }
+        download::base_url(&self.release_url.replace("{tag}", tag))
+    }
 }
 
 /// The channel's `manifest_url` as written.
@@ -42,11 +72,29 @@ struct ChannelFile {
     /// Only a list of names: anything else (an empty or non-string entry too) allows no redirect.
     #[serde(deserialize_with = "lenient::texts")]
     allowed_redirect_hosts: Option<Vec<String>>,
+    #[serde(deserialize_with = "lenient::present")]
+    index_url: Option<Value>,
+    #[serde(deserialize_with = "lenient::present")]
+    release_url: Option<Value>,
 }
 
 pub(super) fn channel(root: &Root) -> Channel {
     let shipped: ChannelFile = lenient::read(root.json_object(CHANNEL));
     let owner: ChannelFile = lenient::read(root.json_object("/data/updates/channel.json"));
+    // An owner's own manifest is read as before: the index names only the shipped channel's releases.
+    let index = match (
+        &owner.manifest_url,
+        &shipped.index_url,
+        &shipped.release_url,
+    ) {
+        (None, Some(Value::String(index_url)), Some(Value::String(release_url))) => {
+            Some(ReleaseIndex {
+                index_url: index_url.clone(),
+                release_url: release_url.clone(),
+            })
+        }
+        _ => None,
+    };
     let manifest_url = match owner.manifest_url.or(shipped.manifest_url) {
         None => ManifestUrl::Missing,
         Some(Value::String(url)) => ManifestUrl::Text(url),
@@ -62,6 +110,7 @@ pub(super) fn channel(root: &Root) -> Channel {
             .allowed_redirect_hosts
             .filter(|hosts| hosts.iter().all(|h| !h.is_empty()))
             .unwrap_or_default(),
+        index,
     }
 }
 

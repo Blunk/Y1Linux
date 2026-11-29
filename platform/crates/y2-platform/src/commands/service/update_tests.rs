@@ -1049,3 +1049,232 @@ fn records_that_cannot_be_read_are_refused() {
         )
     );
 }
+
+const INDEX_URL: &str = "https://github.com/o/r/releases/latest/download/releases.json";
+const RELEASE_URL: &str = "https://github.com/o/r/releases/download/{tag}/manifest.json";
+
+/// The shipped channel with a signed release index (`tools/update/channel.json`).
+fn indexed(fixture: &Fixture) {
+    fixture.put_json(
+        CHANNEL,
+        &json!({"schema": 1, "name": "stable", "manifest_url": URL, "index_url": INDEX_URL,
+                "release_url": RELEASE_URL,
+                "allowed_redirect_hosts": ["github.com", "release-assets.githubusercontent.com"]}),
+    );
+    fixture.put_json("/run/y2/network.json", &json!({"state": "Online"}));
+}
+
+/// The core's verdict on a signed index offering `tag` (sequence, manifest hash), with `withdrawn`.
+fn index_answer(tag: &str, sequence: i64, sha: &str, withdrawn: &[i64]) -> (Vec<String>, Outcome) {
+    let withdrawn: Vec<Value> = withdrawn.iter().map(|s| json!({"sequence": s})).collect();
+    core_answer(
+        "check-index",
+        Some(&incoming()),
+        true,
+        &json!({"schema": "org.y2linux.release-index/v1", "serial": 7,
+                "latest": {"tag": tag, "sequence": sequence, "release_version": "x",
+                           "manifest_sha256": sha},
+                "withdrawn": withdrawn})
+        .to_string(),
+    )
+}
+
+/// The core's check of the package's manifest, as release `sequence` whose manifest hashes to `sha`.
+fn check_as(package: &Package, sequence: i64, sha: &str) -> (Vec<String>, Outcome) {
+    let manifest = package
+        .manifest
+        .replacen('{', &format!("{{\"_manifest_sha256\": \"{sha}\", "), 1)
+        .replace("\"sequence\": 1", &format!("\"sequence\": {sequence}"));
+    core_answer("check-manifest", Some(&incoming()), true, &manifest)
+}
+
+/// A release server with the package's files under every tag and an index file; the URLs asked.
+fn serving(io: &mut Fake, package: &Package, index: bool) -> Rc<RefCell<Vec<String>>> {
+    let fetched = Rc::new(RefCell::new(Vec::new()));
+    let (log, directory) = (fetched.clone(), package.directory.clone());
+    io.remote(move |url| {
+        log.borrow_mut().push(url.to_owned());
+        let name = url.rsplit('/').next().unwrap();
+        if name.starts_with("releases.") {
+            if !index {
+                return Err(Raise::Net(Net::Http {
+                    code: 404,
+                    text: "HTTP Error 404: Not Found".into(),
+                }));
+            }
+            // The core checks the signature; the platform only carries the bytes.
+            return Ok(Stream::File(
+                File::open(directory.join("manifest.sig")).unwrap(),
+            ));
+        }
+        Ok(Stream::File(File::open(directory.join(name)).unwrap()))
+    });
+    fetched
+}
+
+const SHA_1: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+const SHA_2: &str = "2222222222222222222222222222222222222222222222222222222222222222";
+
+#[test]
+fn a_check_takes_the_release_the_signed_index_names_from_its_tag() {
+    let _serial = serial();
+    let mut io = Fake::default();
+    io.clock(true, true);
+    let fixture = policy();
+    indexed(&fixture);
+    volume(&fixture);
+    let package = package(&fixture, "test-v1", 4096);
+    let urls = serving(&mut io, &package, true);
+    let answers = vec![
+        blkid(),
+        index_answer("baseline-2", 2, SHA_2, &[]),
+        check_as(&package, 2, SHA_2),
+    ];
+    let (result, calls) = answering(&fixture, answers, |root| {
+        stage(root, &io, None, Some(URL), true, None)
+    });
+    assert_eq!(result.unwrap()["sequence"], json!(2));
+    assert!(asked(&calls, "check-index"));
+    assert_eq!(
+        *urls.borrow(),
+        [
+            "https://github.com/o/r/releases/latest/download/releases.json",
+            "https://github.com/o/r/releases/latest/download/releases.sig",
+            "https://github.com/o/r/releases/download/baseline-2/manifest.json",
+            "https://github.com/o/r/releases/download/baseline-2/manifest.sig",
+        ]
+    );
+    let offered = fixture.json("/data/updates/download.json");
+    assert_eq!(
+        (
+            &offered["tag"],
+            &offered["manifest_sha256"],
+            &offered["sequence"]
+        ),
+        (&json!("baseline-2"), &json!(SHA_2), &json!(2))
+    );
+    assert!(
+        !fixture.exists(&incoming()),
+        "the index went with the check"
+    );
+}
+
+#[test]
+fn update_now_installs_the_release_it_showed_even_when_a_newer_one_is_out() {
+    let _serial = serial();
+    let mut io = Fake::default();
+    io.clock(true, true);
+    let fixture = policy();
+    indexed(&fixture);
+    volume(&fixture);
+    let package = package(&fixture, "test-v1", 4096);
+    let urls = serving(&mut io, &package, true);
+    // The page showed sequence 1 from baseline-1; since then baseline-2 came out.
+    fixture.put_json(
+        "/data/updates/download.json",
+        &json!({"schema": 1, "state": "Checked", "release_version": "test-v1", "sequence": 1,
+                "tag": "baseline-1", "manifest_sha256": SHA_1, "download_bytes": 1}),
+    );
+    let answers = vec![
+        blkid(),
+        index_answer("baseline-2", 2, SHA_2, &[]),
+        check_as(&package, 1, SHA_1),
+        queued(),
+    ];
+    let (result, calls) = answering(&fixture, answers, |root| {
+        stage(root, &io, None, Some(URL), false, Some(1))
+    });
+    assert_eq!(result.unwrap()["state"], json!("Queued"));
+    assert!(asked(&calls, "queue"));
+    let release: Vec<String> = urls
+        .borrow()
+        .iter()
+        .filter(|u| !u.contains("/latest/"))
+        .cloned()
+        .collect();
+    assert!(!release.is_empty());
+    assert!(
+        release.iter().all(|u| u.contains("/download/baseline-1/")),
+        "every file from the tag shown: {release:?}"
+    );
+}
+
+#[test]
+fn a_withdrawn_release_is_never_downloaded_and_the_page_offers_the_current_one() {
+    let _serial = serial();
+    let mut io = Fake::default();
+    io.clock(true, true);
+    let fixture = policy();
+    indexed(&fixture);
+    volume(&fixture);
+    let package = package(&fixture, "test-v1", 4096);
+    serving(&mut io, &package, true);
+    fixture.put_json(
+        "/data/updates/download.json",
+        &json!({"schema": 1, "state": "Checked", "release_version": "test-v2", "sequence": 2,
+                "tag": "baseline-2", "manifest_sha256": SHA_2, "download_bytes": 1}),
+    );
+    // baseline-2 was withdrawn; the index offers baseline-1 again.
+    let answers = vec![
+        blkid(),
+        index_answer("baseline-1", 1, SHA_1, &[2]),
+        check_as(&package, 1, SHA_1),
+        queued(),
+    ];
+    let (result, calls) = answering(&fixture, answers, |root| {
+        stage(root, &io, None, Some(URL), false, Some(2))
+    });
+    assert_eq!(result.err().unwrap().text(), RELEASE_WITHDRAWN);
+    assert!(!asked(&calls, "queue"));
+    assert!(!fixture.exists(PROGRESS), "no download started");
+    let offered = fixture.json("/data/updates/download.json");
+    assert_eq!(
+        (&offered["state"], &offered["tag"], &offered["sequence"]),
+        (&json!("Checked"), &json!("baseline-1"), &json!(1))
+    );
+}
+
+#[test]
+fn a_tag_serving_another_manifest_than_the_index_pins_is_refused() {
+    let _serial = serial();
+    let mut io = Fake::default();
+    io.clock(true, true);
+    let fixture = policy();
+    indexed(&fixture);
+    volume(&fixture);
+    let package = package(&fixture, "test-v1", 4096);
+    serving(&mut io, &package, true);
+    let answers = vec![
+        blkid(),
+        index_answer("baseline-2", 2, SHA_2, &[]),
+        check_as(&package, 2, SHA_1),
+    ];
+    let (result, _) = answering(&fixture, answers, |root| {
+        stage(root, &io, None, Some(URL), true, None)
+    });
+    assert_eq!(result.err().unwrap().text(), INDEX_MISMATCH);
+    assert!(fixture.root.glob("/data/updates/.incoming-*").is_empty());
+}
+
+#[test]
+fn a_channel_without_an_index_yet_reads_its_manifest_as_before() {
+    let _serial = serial();
+    let mut io = Fake::default();
+    io.clock(true, true);
+    let fixture = policy();
+    indexed(&fixture);
+    volume(&fixture);
+    let package = package(&fixture, "test-v1", 4096);
+    let urls = serving(&mut io, &package, false);
+    let (result, calls) = answering(&fixture, vec![blkid(), package.check()], |root| {
+        stage(root, &io, None, Some(URL), true, None)
+    });
+    assert_eq!(result.unwrap()["sequence"], json!(1));
+    assert!(!asked(&calls, "check-index"));
+    assert_eq!(
+        urls.borrow().last().map(String::as_str),
+        Some("https://github.com/o/r/releases/latest/download/manifest.sig")
+    );
+    let offered = fixture.json("/data/updates/download.json");
+    assert!(offered.get("tag").is_none());
+}

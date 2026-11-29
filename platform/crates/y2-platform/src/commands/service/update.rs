@@ -47,18 +47,27 @@ pub(super) use self::check::{read_last_check, within};
 pub(crate) use self::health::ApplicationReady;
 use self::{apply::*, check::*, health::*, journal::*, source::*, staging::*};
 
-const FILES: [&str; 5] = [
+/// What a staging directory may hold (and its cleanup removes): a package, and the release index a
+/// check reads before the manifest.
+const FILES: [&str; 7] = [
     "manifest.json",
     "manifest.sig",
     "rootfs.ext4.gz",
     "bootimg.img.gz",
     "recovery.img.gz",
+    "releases.json",
+    "releases.sig",
 ];
 /// `update check/stage` while another one holds .stage.lock.
 const IN_PROGRESS: &str = "update_in_progress";
 /// `update stage --sequence N` when the channel's signed manifest names another release than the
 /// one the owner approved: nothing is downloaded and download.json offers the new release.
 const RELEASE_CHANGED: &str = "update_release_changed";
+/// `update stage --sequence N` when the signed release index lists N as withdrawn: nothing is
+/// downloaded and download.json offers the release the index offers now.
+const RELEASE_WITHDRAWN: &str = "update_release_withdrawn";
+/// The manifest a release's tag serves is not the one the signed index pins for it.
+const INDEX_MISMATCH: &str = "update_release_index_mismatch";
 const RESERVE: i128 = 96 * 1024 * 1024;
 const CHANNEL: &str = "/etc/y2linux/update-channel.json";
 /// Owner gate before the device turns off to install (decision 2026-10-15).

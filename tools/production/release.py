@@ -560,6 +560,99 @@ def check_notes(notes):
                          'hide everything above it; reword it')
 
 
+INDEX_URL = f'https://github.com/{REPO}/releases/latest/download/releases.json'
+
+
+def package_tools():
+    """tools/update/package.py (signing and the release index), imported from the project."""
+    sys.path.insert(0, str(PROJECT))
+    from tools.update import package
+    return package
+
+
+def served(url):
+    """The bytes GitHub serves at `url`, or None for a 404."""
+    result = subprocess.run(['curl', '-sSL', '--fail-with-body', '-o', '-', '-w', '\\n%{http_code}', url],
+                            capture_output=True)
+    body, _, code = result.stdout.rpartition(b'\n')
+    if code == b'404':
+        return None
+    if result.returncode or code != b'200':
+        raise SystemExit(f'{url}: HTTP {code.decode() or "error"}')
+    return body
+
+
+def current_index():
+    """The release index the channel serves now (none before the first one)."""
+    raw = served(INDEX_URL)
+    return json.loads(raw) if raw else None
+
+
+def write_index(folder, latest, withdrawn, key):
+    """Sign releases.json/.sig into `folder`; the serial is the time, so it only goes forward."""
+    package = package_tools()
+    serial = int(time.time())
+    previous = current_index()
+    if previous and previous['serial'] >= serial:
+        serial = previous['serial'] + 1
+    return package.release_index(folder, latest, key, KEY_ID, serial, withdrawn)
+
+
+def withdraw(args):
+    """Take back a published release: the index lists it as withdrawn (players that checked it are
+    told and offered the current one; a download of it is refused), and if it was the newest the
+    previous release becomes the one offered again, on GitHub too (older players read releases/latest)."""
+    if not args.yes:
+        raise SystemExit('withdrawing a release is outward-facing: pass --yes once the owner said so')
+    package = package_tools()
+    index = current_index()
+    if index is None:
+        raise SystemExit('the channel has no release index yet')
+    releases = [r for r in github_releases() if not r['prerelease']]
+    tags = [r['tag_name'] for r in releases]
+    if args.tag not in tags:
+        raise SystemExit(f'{args.tag}: no such published release')
+    gone = {w['sequence'] for w in index.get('withdrawn', [])}
+
+    def entry(tag):
+        raw = served(f'https://github.com/{REPO}/releases/download/{tag}/manifest.json')
+        if raw is None:
+            raise SystemExit(f'{tag}: no manifest.json')
+        return package.index_entry(tag, raw)
+
+    target = entry(args.tag)
+    if target['sequence'] in gone:
+        raise SystemExit(f'{args.tag} is withdrawn already')
+    withdrawn = [*index.get('withdrawn', []), dict(sequence=target['sequence'],
+                                                   release_version=target['release_version'],
+                                                   reason=args.reason)]
+    gone.add(target['sequence'])
+    latest = index['latest']
+    if latest['sequence'] == target['sequence']:
+        # The newest release that is still good, older than the withdrawn one.
+        candidates = [entry(tag) for tag in tags if tag != args.tag]
+        good = [c for c in candidates if c['sequence'] < target['sequence'] and c['sequence'] not in gone]
+        if not good:
+            raise SystemExit('no earlier release left to offer')
+        latest = max(good, key=lambda c: c['sequence'])
+    with tempfile.TemporaryDirectory(prefix='y2-release-index-') as folder:
+        write_index(folder, latest, withdrawn, args.key)
+        if latest['tag'] != index['latest']['tag']:
+            gh('release', 'edit', latest['tag'], '-R', REPO, '--latest')
+        gh('release', 'upload', latest['tag'], '-R', REPO, '--clobber',
+           Path(folder) / 'releases.json', Path(folder) / 'releases.sig')
+        if served(INDEX_URL) != (Path(folder) / 'releases.json').read_bytes():
+            raise SystemExit('releases/latest does not serve the new index yet')
+    body = subprocess.check_output(['gh', 'release', 'view', args.tag, '-R', REPO, '--json', 'body', '--jq',
+                                    '.body'], text=True)
+    if not body.startswith('**Withdrawn'):
+        with tempfile.NamedTemporaryFile('w', suffix='.md', prefix='y2-notes-') as notes:
+            notes.write(f'**Withdrawn: {args.reason}** Players no longer install this release.\n\n{body}')
+            notes.flush()
+            gh('release', 'edit', args.tag, '-R', REPO, '--notes-file', notes.name)
+    print(f'withdrew {args.tag} (sequence {target["sequence"]}); offered: {latest["tag"]}')
+
+
 def publish(args):
     if not args.yes:
         raise SystemExit('publishing is outward-facing: pass --yes once the owner said to publish')
@@ -577,6 +670,12 @@ def publish(args):
     if any(not (name.startswith('docs/') or name == 'readme.md') for name in after):
         raise SystemExit(f'Y2Linux changed more than documentation since the build: {after}')
 
+    # The signed release index: this release on offer, the withdrawn ones carried over. Players pin
+    # its tag and manifest (docs/architecture/platform-update-v1.md).
+    previous = current_index()
+    package = package_tools()
+    latest = package.index_entry(tag, (release / 'assets/manifest.json').read_bytes())
+    write_index(release / 'assets', latest, (previous or {}).get('withdrawn', []), args.key)
     # Every release carries all its files, the source archives included: one that links another release's
     # copy loses its sources when that release is pruned (github-prune).
     upload = sorted((release / 'assets').iterdir())
@@ -593,10 +692,12 @@ def publish(args):
         subprocess.run(['git', 'push', 'origin', 'main', tag], cwd=repo, check=True)
     subprocess.run(['gh', 'release', 'create', tag, '-R', REPO, '--title', args.title, '--notes-file', notes_file,
                     '--latest', *upload], check=True)
-    served = subprocess.run(['curl', '-sSL', f'https://github.com/{REPO}/releases/latest/download/manifest.json'],
+    served_manifest = subprocess.run(['curl', '-sSL', f'https://github.com/{REPO}/releases/latest/download/manifest.json'],
                             capture_output=True, check=True).stdout
-    if served != (release / 'assets/manifest.json').read_bytes():
+    if served_manifest != (release / 'assets/manifest.json').read_bytes():
         raise SystemExit('releases/latest does not serve this manifest yet')
+    if served(INDEX_URL) != (release / 'assets/releases.json').read_bytes():
+        raise SystemExit('releases/latest does not serve this release index yet')
     (release / 'published.json').write_text(json.dumps({'tag': tag, 'title': args.title}) + '\n')
     print(f'published {tag}: uploaded {len(upload)}; latest serves it')
     prune_github(args.keep_github)
@@ -628,6 +729,12 @@ def main():
     p.add_argument('--notes', required=True, help='release notes (Markdown file)')
     p.add_argument('--keep-github', type=int, default=GITHUB_KEEP, help='GitHub releases kept afterwards')
     p.add_argument('--keep', type=int, default=2, help='release outputs kept in out/ afterwards')
+    p.add_argument('--key', type=Path, default=KEY, help='signs the release index')
+    p.add_argument('--yes', action='store_true')
+    p = sub.add_parser('withdraw', help='take back a published release (signed index; previous one offered)')
+    p.add_argument('--tag', required=True, help='e.g. baseline-296')
+    p.add_argument('--reason', required=True, help='one line, shown on the release page')
+    p.add_argument('--key', type=Path, default=KEY)
     p.add_argument('--yes', action='store_true')
     p = sub.add_parser('github-prune', help='delete all but the newest GitHub releases (git tags stay)')
     p.add_argument('--keep', type=int, default=GITHUB_KEEP)
@@ -643,7 +750,8 @@ def main():
                              'pass --dry-run, or --yes once the owner said so')
         prune_github(args.keep, args.dry_run)
         return
-    {'bump': bump, 'build': build, 'publish': publish, 'sync-contract': sync_contract}[args.command](args)
+    {'bump': bump, 'build': build, 'publish': publish, 'sync-contract': sync_contract,
+     'withdraw': withdraw}[args.command](args)
 
 
 if __name__ == '__main__':

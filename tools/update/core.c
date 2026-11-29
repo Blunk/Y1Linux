@@ -1212,6 +1212,140 @@ fail:
         json_object_put(m);
     return NULL;
 }
+/* A release tag as the index names it: it becomes part of a download URL. */
+static bool safe_tag(const char *s) {
+    size_t n = strlen(s);
+    if (n < 1 || n > 64 || s[0] == '.')
+        return false;
+    for (const char *p = s; *p; p++)
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') ||
+              *p == '.' || *p == '_' || *p == '-'))
+            return false;
+    return true;
+}
+/* One release the index names: its tag, sequence and the SHA-256 of its
+ * manifest.json (the platform downloads only that manifest from that tag). */
+static bool index_release(json_object *r, json_object *key) {
+    unsigned char sum[32];
+    return r && json_object_is_type(r, json_type_object) && safe_tag(str(r, "tag")) &&
+           *str(r, "release_version") && num(r, "sequence") >= 1 &&
+           num(r, "sequence") >= num(key, "minimum_sequence") &&
+           num(r, "sequence") <= num(key, "maximum_sequence") &&
+           hex(str(r, "manifest_sha256"), 32, sum);
+}
+/* check-index DIR: the channel's release index (releases.json and its
+ * detached Ed25519 releases.sig), signed with an active key of the trust store
+ * like a manifest. It names the release on offer (`latest`) and the releases
+ * withdrawn since they were published. Nothing in it is read before the
+ * signature holds. Its `serial` never goes back: the highest one accepted is
+ * kept in release-index.json, so an old index cannot hide a withdrawal. */
+static json_object *verify_index(int dir) {
+    if (!crypto_ready())
+        return NULL;
+    size_t length, siglen;
+    char *raw = readfile(dir, "releases.json", 16384, &length);
+    if (!raw)
+        return NULL;
+    json_object *x = parse(raw, length), *trust = NULL, *compat = NULL, *seen = NULL;
+    char *sig = NULL;
+    bool ok = false;
+    if (!x)
+        goto done;
+    trust = load(AT_FDCWD, path("/etc/y2linux/update-trust.json"));
+    compat = load(AT_FDCWD, path("/etc/y2linux/update-compat.json"));
+    if (!trust || !compat)
+        goto done;
+    if (num(trust, "schema") != 1 || num(compat, "schema") != 2) {
+        failure("schema incompatible");
+        goto done;
+    }
+    json_object *keys = field(trust, "keys"), *key = NULL;
+    if (!keys || !json_object_is_type(keys, json_type_array) ||
+        json_object_array_length(keys) > 16) {
+        failure("trust store");
+        goto done;
+    }
+    for (size_t i = 0; i < json_object_array_length(keys); i++) {
+        json_object *item = json_object_array_get_idx(keys, i);
+        if (!strcmp(str(item, "id"), str(x, "key_id"))) {
+            if (key) {
+                failure("ambiguous key");
+                goto done;
+            }
+            key = item;
+        }
+    }
+    unsigned char pub[32];
+    if (!key || strcmp(str(key, "status"), "active") || !hex(str(key, "public_key_hex"), 32, pub)) {
+        failure("unknown/revoked signing key");
+        goto done;
+    }
+    sig = readfile(dir, "releases.sig", 64, &siglen);
+    if (!sig || siglen != 64 ||
+        crypto_sign_verify_detached((const unsigned char *)sig, (const unsigned char *)raw, length,
+                                    pub)) {
+        failure("invalid signature");
+        goto done;
+    }
+    /* Authenticated from here. A manifest never passes (its schema is 2). */
+    if (strcmp(str(x, "schema"), "org.y2linux.release-index/v1") || !*str(compat, "product") ||
+        strcmp(str(x, "product"), str(compat, "product")) || num(x, "serial") < 1 ||
+        !index_release(field(x, "latest"), key)) {
+        failure("release index policy");
+        goto done;
+    }
+    json_object *withdrawn = field(x, "withdrawn");
+    if (withdrawn) {
+        if (!json_object_is_type(withdrawn, json_type_array) ||
+            json_object_array_length(withdrawn) > 64) {
+            failure("release index policy");
+            goto done;
+        }
+        for (size_t i = 0; i < json_object_array_length(withdrawn); i++) {
+            json_object *w = json_object_array_get_idx(withdrawn, i);
+            if (!json_object_is_type(w, json_type_object) || num(w, "sequence") < 1 ||
+                num(w, "sequence") == num(field(x, "latest"), "sequence")) {
+                failure("release index policy");
+                goto done;
+            }
+        }
+    }
+    seen = load(basefd, "release-index.json");
+    if (!seen && errno != ENOENT) {
+        failure("release index record unreadable");
+        goto done;
+    }
+    if (seen && num(seen, "serial") > num(x, "serial")) {
+        failure("release index replay refused");
+        goto done;
+    }
+    if (!seen || num(seen, "serial") < num(x, "serial")) {
+        json_object *record = json_object_new_object();
+        setnum(record, "schema", 1);
+        setnum(record, "serial", num(x, "serial"));
+        bool saved = save("release-index.json", record);
+        json_object_put(record);
+        if (!saved)
+            goto done;
+    }
+    ok = true;
+done:
+    free(sig);
+    free(raw);
+    if (trust)
+        json_object_put(trust);
+    if (compat)
+        json_object_put(compat);
+    if (seen)
+        json_object_put(seen);
+    if (!ok && x) {
+        json_object_put(x);
+        x = NULL;
+    }
+    if (ok)
+        error_text[0] = 0;
+    return x;
+}
 /* Internal eMMC by controller, media type and immutable geometry; never a
  * caller-supplied device path. Writes are confined to the matching kernel policy. */
 static bool internal_disk(const char *actual, char *parent, size_t cap) {
@@ -2228,6 +2362,19 @@ int main(int argc, char **argv) {
         }
         if (!error_text[0])
             failure("package unavailable");
+    } else if (!strcmp(argv[1], "check-index") && argc == 3 && !recovery_env) {
+        int dir = open(path(argv[2]), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+        json_object *x = dir >= 0 ? verify_index(dir) : NULL;
+        if (dir >= 0)
+            close(dir);
+        if (x) {
+            puts(json_object_to_json_string_ext(x, JSON_C_TO_STRING_PLAIN));
+            json_object_put(x);
+            json_object_put(j);
+            return 0;
+        }
+        if (!error_text[0])
+            failure("release index unavailable");
     } else if (!strcmp(argv[1], "queue") && argc == 2) {
         if (!terminal(str(j, "state")))
             failure("update already pending");
