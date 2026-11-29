@@ -13,7 +13,7 @@ document links, rather than relocating or deleting proof. See the
 [shared knowledge rules](KNOWLEDGE_BASE.md)
 and the other repository's catalog for product-wide context.
 
-Indexed pages: **365**. Explicit scope notices: **228**.
+Indexed pages: **366**. Explicit scope notices: **228**.
 
 ## Entry
 
@@ -386,6 +386,7 @@ Indexed pages: **365**. Explicit scope notices: **228**.
 | [Y2Linux 1.0 Beta 9.3.42 report](validation/Y2-LINUX-1.0-BETA-9.3.42.md) | Beta 9.3.42 (Baseline 294): audiobook series by tag or folder and Hörspiele (#144, Y2Reborn #185); the SD card as a USB stick (experimental, SD only; Internal Storage stays MTP); USB network with the drive on at boot (EP4 FIFO) |
 | [Y2Linux 1.0 Beta 9.3.43 report](validation/Y2-LINUX-1.0-BETA-9.3.43.md) | Beta 9.3.43 (Baseline 295): a 128 MiB CMA area and compaction keep films on the video chip with a full page cache (#145), emoji and symbol fallback fonts (Y2Reborn #213), Cyrillic/Greek from skin fonts (Y2Reborn #221), Wi-Fi Share folder race (#152), sleep timer and USB change logs (Y2Reborn #208, #117) |
 | [Y2Linux 1.0 Beta 9.3.44 report](validation/Y2-LINUX-1.0-BETA-9.3.44.md) | Beta 9.3.44 (Baseline 296): signed release index (Update Now pins the shown release's tag, withdraw; PR #157, Y2Reborn #219), player name (Y2Reborn #217, PR #158/#220), equalizer per output (Y2Reborn #222/#224), gliding skin lists and Smooth Scrolling (Y2Reborn #114), skin engine turning/sprites/bar fills/conditions/icons (Y2Reborn #140 #141 #143 #164 #186), CI on every pull request |
+| [Y2Linux 1.0 Beta 9.3.45 report](validation/Y2-LINUX-1.0-BETA-9.3.45.md) | Beta 9.3.45 (Baseline 297): skin menus answer at once: the focused row's highlight and text land together, only the other rows glide (9.3.44 regression from Y2Reborn #114) |
 | [Y2Linux 1.0 Beta 9.3.25 report](validation/Y2-LINUX-1.0-BETA-9.3.25.md) | Beta 9.3.25 (Baseline 248): videos (own hardware decoder driver, H.264 and MPEG-4 on the video chip, Videos in Reborn; early version), genres split at "/" (Y2Reborn #124) |
 | [Y2Linux 1.0 Beta 9.3.24 report](validation/Y2-LINUX-1.0-BETA-9.3.24.md) | Beta 9.3.24 (Baseline 235): SBC XQ removed (Y2Reborn #123), battery level after charging while off (#113), encoder rate log in reports |
 | [Y2Linux 1.0 Beta 9.3.19 report](validation/Y2-LINUX-1.0-BETA-9.3.19.md) | Beta 9.3.19 (Baseline 228): the update message works again and is opt-in: Update Notifications on Software Update, off by default (Y2Reborn #97) |
