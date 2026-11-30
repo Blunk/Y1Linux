@@ -1,0 +1,30 @@
+Offer AAC as mono and stereo only (Y2Linux).
+
+The AAC source endpoint offered mono, stereo, 5.1 and 7.1. In A2DP 1.3 the
+two low channel bits (5.1 and 7.1 in A2DP 1.4) are reserved, and headphones
+that configure the player themselves, which is what happens when they connect
+by themselves, do not always handle them: AirPods Pro answer stereo plus both
+bits, other headphones the 7.1 bit alone, which BlueALSA then took as an
+8 channel stream the headphones cannot decode (one ear, the stream behind
+real time). Android offers mono and stereo only; so do we now, and the
+headphones never see those bits. 0006 reads a configuration that still sets
+them as stereo.
+
+--- a/src/a2dp-aac.c
++++ b/src/a2dp-aac.c
+@@ -837,11 +837,12 @@
+ 					AAC_SAMPLING_FREQ_64000 |
+ 					AAC_SAMPLING_FREQ_88200 |
+ 					AAC_SAMPLING_FREQ_96000)
++			/* Y2: mono and stereo only, like Android. The 5.1 and 7.1 bits are
++			 * reserved in A2DP 1.3; headphones that configure us themselves pick
++			 * one of them and got an 8 channel stream they could not decode. */
+ 			.channel_mode =
+ 				AAC_CHANNEL_MODE_MONO |
+-				AAC_CHANNEL_MODE_STEREO |
+-				AAC_CHANNEL_MODE_5_1 |
+-				AAC_CHANNEL_MODE_7_1,
++				AAC_CHANNEL_MODE_STEREO,
+ 			.vbr = 1,
+ 			A2DP_AAC_INIT_BITRATE(320000)
+ 		},
