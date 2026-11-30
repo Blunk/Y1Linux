@@ -4,7 +4,7 @@ Status: **new in Beta 9.3.29 (13 November 2026).** Tried on one player with its 
 button, Save, Keep and the automatic undo, a changed button in the menus and with the screen off, the Quick Menu
 tile. Holds of the front buttons and the start-up escape were tested on the computer only.
 
-**Settings → Customize → Buttons** decides what every button, every hold and every turn of the wheel does. The
+**Settings → Buttons & Wheel → Buttons** decides what every button, every hold and every turn of the wheel does. The
 buttons answer in three places, each with its own page:
 
 - **In Menus**: every list and settings page.
@@ -30,7 +30,8 @@ ones Reborn brings: **Reborn Default** (how the buttons always worked), **Pocket
 and volume), **Wheel Seeks** (on Now Playing the wheel moves through the song) and **One Hand** (screen off: the
 wheel is the volume, the centre plays and pauses, the side buttons skip).
 
-**Hold Time** sets how long a press must last to count as a hold (Short, Normal, Long).
+**Hold Time** (on Buttons & Wheel itself, beside Wheel Click and Haptics) sets how long a press must last to count
+as a hold (Short, Normal, Long).
 
 ## You can't lock yourself out
 
