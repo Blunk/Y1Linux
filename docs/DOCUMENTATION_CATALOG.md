@@ -13,7 +13,7 @@ document links, rather than relocating or deleting proof. See the
 [shared knowledge rules](KNOWLEDGE_BASE.md)
 and the other repository's catalog for product-wide context.
 
-Indexed pages: **367**. Explicit scope notices: **228**.
+Indexed pages: **368**. Explicit scope notices: **228**.
 
 ## Entry
 
@@ -388,6 +388,7 @@ Indexed pages: **367**. Explicit scope notices: **228**.
 | [Y2Linux 1.0 Beta 9.3.44 report](validation/Y2-LINUX-1.0-BETA-9.3.44.md) | Beta 9.3.44 (Baseline 296): signed release index (Update Now pins the shown release's tag, withdraw; PR #157, Y2Reborn #219), player name (Y2Reborn #217, PR #158/#220), equalizer per output (Y2Reborn #222/#224), gliding skin lists and Smooth Scrolling (Y2Reborn #114), skin engine turning/sprites/bar fills/conditions/icons (Y2Reborn #140 #141 #143 #164 #186), CI on every pull request |
 | [Y2Linux 1.0 Beta 9.3.45 report](validation/Y2-LINUX-1.0-BETA-9.3.45.md) | Beta 9.3.45 (Baseline 297): skin menus answer at once: the focused row's highlight and text land together, only the other rows glide (9.3.44 regression from Y2Reborn #114) |
 | [Y2Linux 1.0 Beta 9.3.46 report](validation/Y2-LINUX-1.0-BETA-9.3.46.md) | Beta 9.3.46 (Baseline 298): Settings v2: eight places (Display & Skin, Buttons & Wheel, Battery new; Customize gone), Bluetooth › Sound Quality, a line explaining every setting, hold Select for more and Restore Default, place › page titles |
+| [Y2Linux 1.0 Beta 9.3.47 report](validation/Y2-LINUX-1.0-BETA-9.3.47.md) | Beta 9.3.47 (Baseline 299): hold menus scroll apart from the list under them in skins (Y2Reborn #237), the critical low-battery banner leaves once dismissed (#238), Cyrillic and Greek in skin fonts and bold in Reborn's own fonts (#221) |
 | [Y2Linux 1.0 Beta 9.3.25 report](validation/Y2-LINUX-1.0-BETA-9.3.25.md) | Beta 9.3.25 (Baseline 248): videos (own hardware decoder driver, H.264 and MPEG-4 on the video chip, Videos in Reborn; early version), genres split at "/" (Y2Reborn #124) |
 | [Y2Linux 1.0 Beta 9.3.24 report](validation/Y2-LINUX-1.0-BETA-9.3.24.md) | Beta 9.3.24 (Baseline 235): SBC XQ removed (Y2Reborn #123), battery level after charging while off (#113), encoder rate log in reports |
 | [Y2Linux 1.0 Beta 9.3.19 report](validation/Y2-LINUX-1.0-BETA-9.3.19.md) | Beta 9.3.19 (Baseline 228): the update message works again and is opt-in: Update Notifications on Software Update, off by default (Y2Reborn #97) |
