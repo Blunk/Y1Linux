@@ -149,6 +149,8 @@ calibration and factory partitions untouched. A Y2 with a different board, stora
 | Images built from | Y2Linux `a7a0f532`, Y2Reborn `0de643c` ([Beta 9.3.48 report](docs/validation/Y2-LINUX-1.0-BETA-9.3.48.md); every earlier release report is listed in the [documentation catalog](docs/DOCUMENTATION_CATALOG.md)) |
 
 - **[Build from source](docs/BUILDING.md)**: host setup, the build, the first-install package and releases.
+- **[How to contribute](CONTRIBUTING.md)**: until 1.0 fixes and improvements to what is there (the
+  [feature baseline](docs/FEATURE-BASELINE.md)), each agreed in an issue before the pull request.
 - **[Coding standard](docs/CODING-STANDARD.md)** for the platform and Reborn; `tools/development/platform-gate.sh`
   must print `GATE OK` before every commit.
 - Documentation starts at [docs/README.md](docs/README.md).
