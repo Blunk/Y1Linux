@@ -1,7 +1,8 @@
 # Contributing to Y2Linux and Y2Reborn
 
-Thank you for wanting to help. Y2Linux and Reborn are in **beta**: until 1.0 the work is making what the player
-already does reliable, fast and frugal with the battery. One maintainer reviews every change and tests on real
+Thank you for wanting to help. Reborn is an **offline, music-first player**: your own music, found quickly and
+played well, with a battery that lasts. Y2Linux and Reborn are in **beta**: until 1.0 the work is making what the
+player already does reliable, fast and frugal with the battery. One maintainer reviews every change and tests on real
 players, so the rules below keep reviews small enough to read every line. They apply to both repositories.
 
 ## The short version

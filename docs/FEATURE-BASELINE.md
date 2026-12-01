@@ -5,6 +5,14 @@ more. This page fixes the feature set at **1.0 Beta 9.3.48 (`baseline-300`)**: w
 change, and what waits until after 1.0. Contributions are measured against it; how to send one is in
 [CONTRIBUTING.md](../CONTRIBUTING.md) (every change starts as an issue the maintainer approves).
 
+## What Reborn is
+
+**An offline, music-first player for the click wheel.** Your own music files on the player, found quickly and
+played well, with a battery that lasts. Everything else (radio, audiobooks, Last.fm, video, skins) serves that or
+stays out of its way. A feature belongs in Reborn when it makes listening to your own library better for most
+people, works without a network, and costs no battery while it is not used. Things only some people want are for
+skins now and for plugins after 1.0 ([plugins plan](planning/PLUGINS-PLAN.md)), not for the core.
+
 ## The four kinds of change
 
 | Kind | What it means | How to contribute it |
@@ -99,15 +107,26 @@ features that are in releases but tried on few players; they get Fixes, not grow
 
 ## After 1.0
 
-Not rejected, just not now. Pull requests for these are closed with a link here; keep them in your fork.
+Not rejected, just not now. Issues for these stay open with the label `after-1.0`; pull requests for them are
+closed with a link here, so keep the branch in your fork. Each needs the maintainer's yes before work on it
+starts again, and most of it is meant for plugins rather than the core.
 
-- Other output formats: 24-bit, 48 kHz or higher, bit-perfect, USB DAC output.
-- Media servers and sync: Navidrome, Jellyfin, Subsonic, Plex, any other server or cloud.
-- Ways for other software to put things on the player or control it: SDKs, sockets, import APIs, apps
-  (for example video importers), plugins.
-- Video beyond what plays today (streaming, downloads, new containers).
-- Podcasts, new radio kinds (HLS-only stations are a known gap: ask first).
-- Hidden or prototype screens, developer menus and diagnostics beyond the service menu.
+| Area | What waits | Open issues and pull requests |
+|---|---|---|
+| Sound path | 24-bit, 48 kHz or higher, bit-perfect, USB DAC output, headphone measurement | [Y2Linux #162](https://github.com/SchulzCode/Y2Linux/issues/162), [Y2Linux #163](https://github.com/SchulzCode/Y2Linux/issues/163) (PR), [Y2Reborn #232](https://github.com/SchulzCode/Y2Reborn/issues/232) (PR), [Y2Reborn #167](https://github.com/SchulzCode/Y2Reborn/issues/167) (PR) |
+| Media servers and network sources | Navidrome, Jellyfin, Plex, Subsonic, Audiobookshelf, network shares, any cloud | [Y2Reborn #190](https://github.com/SchulzCode/Y2Reborn/issues/190), [Y2Reborn #227](https://github.com/SchulzCode/Y2Reborn/issues/227), [Y2Reborn #127](https://github.com/SchulzCode/Y2Reborn/issues/127) (PR) |
+| Other software on the player | SDKs, sockets, import APIs, apps, plugins | [Y2Linux #168](https://github.com/SchulzCode/Y2Linux/issues/168) (PR), [Y2Reborn #243](https://github.com/SchulzCode/Y2Reborn/issues/243) (PR), [Y2Reborn #226](https://github.com/SchulzCode/Y2Reborn/issues/226) |
+| Video beyond what plays today | Downloads, streaming, new sources | [Y2Reborn #230](https://github.com/SchulzCode/Y2Reborn/issues/230) (PR) |
+| New listening services | ListenBrainz and other scrobblers, podcasts | [Y2Reborn #211](https://github.com/SchulzCode/Y2Reborn/issues/211), [Y2Reborn #19](https://github.com/SchulzCode/Y2Reborn/issues/19) |
+| New library features | Ratings, smart mixes and suggestions, CUE sheets | [Y2Reborn #184](https://github.com/SchulzCode/Y2Reborn/issues/184), [Y2Reborn #229](https://github.com/SchulzCode/Y2Reborn/issues/229), [Y2Reborn #136](https://github.com/SchulzCode/Y2Reborn/issues/136) |
+| Beyond music | E-books | [Y2Linux #151](https://github.com/SchulzCode/Y2Linux/issues/151) |
+| Translations of the player's own text | A Language setting (Czech first) | [Y2Reborn #146](https://github.com/SchulzCode/Y2Reborn/issues/146) |
+| Developer access | SSH over Wi-Fi | [Y2Linux #159](https://github.com/SchulzCode/Y2Linux/issues/159) |
+| Radio | HLS-only stations (BBC and others): a known gap; ask in the issue before working on it | [Y2Linux #137](https://github.com/SchulzCode/Y2Linux/issues/137) |
+
+Smaller requests for new settings or different defaults (volume step, auto shutdown, sleep timer on start, colours,
+sort options, letter scrolling, Wi-Fi Share password and similar) are **Changes**: the maintainer decides each one
+in its issue; until then no pull request.
 
 Ideas that will not be built at all are in [NOT-PLANNED.md](NOT-PLANNED.md).
 
