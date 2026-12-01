@@ -10,7 +10,7 @@ players, so the rules below keep reviews small enough to read every line. They a
    you want to change and how. Wait until the maintainer adds the **`approved`** label.
 2. **One pull request, one change.** Link the approved issue in the description (`Fixes #123`, or
    `Y2Reborn #123` for the other repository).
-3. **Keep it small:** at most **400 changed lines** (recorded test outputs, vendored code, lock files and Markdown
+3. **Keep it small:** at most **400 changed lines** (recorded test outputs, vendored code, lock files, Markdown and skin folders
    are not counted). Larger work is split into steps agreed in the issue.
 4. **Stay inside the [feature baseline](docs/FEATURE-BASELINE.md).** New features wait until after 1.0.
 

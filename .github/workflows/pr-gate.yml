@@ -3,7 +3,7 @@
 # label `needs-approval`, and is closed; it opens again when it passes (approved issue linked, `approved` added
 # to the pull request by the maintainer). The owner, collaborators and bots are not checked; logins in
 # .github/trusted-contributors.txt need no issue, but keep the size limit. The logic is
-# .github/scripts/pr-gate.js (tested by tests/test_pr_gate.py).
+# .github/scripts/pr-gate.js (the same file in Y2Linux and Y2Reborn; tested by Y2Linux's tests/test_pr_gate.py).
 #
 # pull_request_target runs this workflow and the script from the base branch with a token that may comment and
 # close, also for pull requests from forks. It must never check out, build or run the pull request's code: it

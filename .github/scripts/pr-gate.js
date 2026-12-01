@@ -3,7 +3,7 @@
 // larger than the limit, gets one comment saying what to do and is closed; when it passes later (the issue was
 // approved, the description now links it, the maintainer added `approved` to the pull request itself) it is
 // opened again. No dependencies: the workflow passes GitHub's client in; the decisions below are plain and tested
-// by tests/test_pr_gate.py.
+// by Y2Linux's tests/test_pr_gate.py. Y2Linux and Y2Reborn carry the same file.
 //
 // Runs as pull_request_target, with the base branch's copy of this file. It never checks out, builds or runs the
 // pull request's code: it reads only the pull request's description, labels and list of changed files.
@@ -19,9 +19,11 @@ const MAX_LINES = 400;
 const SMALL_LINES = 20;
 // Pull requests opened before the gate are left to the maintainer.
 const GATE_SINCE = '2026-12-02T00:00:00Z';
-// Files whose lines are not counted: recorded outputs, vendored sources, lock files, Markdown.
+// Files whose lines are not counted: recorded outputs, vendored sources, lock files, Markdown, and Reborn's skin
+// folders, previews and SVG art (a skin is welcome as a folder; its engine changes still count).
 const NOT_COUNTED = [
   /^tests\/platform_goldens\//, /^tests\/fixtures\//, /(^|\/)vendor\//, /(^|\/)[^/]*\.lock$/, /\.md$/i,
+  /^skins\//, /^docs\/ui\/previews\//, /\.svg$/i,
 ];
 
 /** The issues a pull request's title and description point at, as "Repo#N" keys. */
@@ -72,11 +74,12 @@ function comment(missing, lines, login) {
   if (missing.includes('issue')) {
     parts.push('**It links no approved issue.** Please open an issue that says what you want to change and why '
       + '(the "Propose a change" form), or find the existing one. When the maintainer adds the `approved` label to it, '
-      + 'put `Fixes #<number>` (or `Y2Reborn #<number>`) in this pull request\'s description: it opens again by itself.');
+      + 'put `Fixes #<number>` in this pull request\'s description (`Y2Linux #<number>` or `Y2Reborn #<number>` for an '
+      + 'issue in the other repository): it opens again by itself, or after you edit the description once.');
   }
   if (missing.includes('size')) {
     parts.push(`**It changes ${lines} lines; the limit is ${MAX_LINES}** (recorded outputs, vendored code, lock files `
-      + 'and Markdown are not counted). Please split it into pull requests that each do one thing.');
+      + 'Markdown and skin folders are not counted). Please split it into pull requests that each do one thing.');
   }
   parts.push('', 'Until 1.0 the player\'s features are fixed: see '
     + `[the feature baseline](https://github.com/${OWNER}/Y2Linux/blob/main/docs/FEATURE-BASELINE.md) and `
