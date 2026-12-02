@@ -567,6 +567,12 @@ int main(void){
 typedef uint64_t u64;
 static unsigned regs[7],biu,cache;
 static struct {unsigned attempts,power_after,restore_failures;int result;} dormant_uart_sleep;
+#define HZ 100
+#define Y2_DORMANT_UART_TIMEOUT_RUN 32U
+#define Y2_DORMANT_UART_PAUSE (600 * HZ)
+#define time_before(a,b) ((long)((a)-(b))<0)
+static unsigned long jiffies=1000,dormant_uart_resume_at;
+static unsigned dormant_uart_timeout_run,dormant_uart_pauses;
 static void *spm_base=regs,*spm_biu=&biu,*spm_cache=&cache;
 static int spm_lock,spm_io,idle_address,normal_address;
 static unsigned dormant_attempts,dormant_entries,dormant_resumes,dormant_successes;
@@ -623,7 +629,7 @@ static int cpu_pm_enter(void){if(pm_error)return pm_error;cpu_owned=true;return 
 static void cpu_pm_exit(void){assert(cpu_owned);cpu_owned=false;}
 static int cpu_cluster_pm_enter(void){if(cluster_error)return cluster_error;cluster_owned=true;return 0;}
 static void cpu_cluster_pm_exit(void){assert(cluster_owned);cluster_owned=false;}
-static int y2_spm_idle_arm(int *io,unsigned address,void *uart){assert(backstop_running);dormant_uart_sleep.attempts++;dormant_uart_sleep.result=arm_error;return arm_error;}
+static int y2_spm_idle_arm(int *io,unsigned address,void *uart){assert(backstop_running || dormant_budget<0); /* -1: qualified, no backstop */dormant_uart_sleep.attempts++;dormant_uart_sleep.result=arm_error;return arm_error;}
 static int y2_spm_idle_restore(int *io,unsigned address){return 0;}
 static int y2_spm_finish(unsigned long arg){return 0;}
 static int cpu_suspend(unsigned long arg,int (*fn)(unsigned long)){
@@ -656,6 +662,13 @@ int main(void){
  backstop_fail=true;assert(y2_spm_dormant_idle()==-EACCES && !dormant_uart_sleep.attempts && !clocks_owned && !cpu_owned && !cluster_owned && !cirq_owned);backstop_fail=false;
  arm_error=-EBUSY;assert(y2_spm_dormant_idle()==-EBUSY && !suspends && !dormant_budget);
  assert(y2_spm_dormant_idle()==-EACCES && dormant_uart_sleep.attempts==1); /* one refused UART request */
+ /* #169: a missing ACK costs 2.5 ms; 32 timeouts in a row pause the handshake for ten minutes. */
+ dormant_budget=-1;
+ for(unsigned n=2;n<Y2_DORMANT_UART_TIMEOUT_RUN;n++)assert(y2_spm_dormant_idle()==-EBUSY && !dormant_uart_pauses); /* the refusal above was the first */
+ assert(y2_spm_dormant_idle()==-EBUSY && dormant_uart_pauses==1 && dormant_uart_sleep.attempts==32);
+ assert(y2_spm_dormant_idle()==-EBUSY && dormant_uart_sleep.attempts==32 && !clocks_owned); /* paused */
+ jiffies+=Y2_DORMANT_UART_PAUSE;assert(y2_spm_dormant_idle()==-EBUSY && dormant_uart_sleep.attempts==33 && dormant_uart_pauses==2);
+ jiffies+=Y2_DORMANT_UART_PAUSE;
  arm_error=0;dormant_budget=1;
  finish_error=-EBUSY;assert(y2_spm_dormant_idle()==-EBUSY && suspends==1 && !dormant_resumes && !dormant_successes);
  assert(!dormant_budget && !spm_lock && !clocks_owned && !cpu_owned && !cirq_owned && !cluster_owned);
