@@ -9,6 +9,7 @@ use std::{
     io,
     mem::size_of,
     os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd},
+    time::{Duration, Instant},
 };
 
 const AF_BLUETOOTH: libc::c_int = 31;
@@ -24,8 +25,9 @@ const SCO_PACKET_TYPES: u16 = 0x0020 | 0x0040 | 0x0080;
 const OPCODE_CHANGE_PACKET_TYPE: u16 = 0x040f;
 const EVENT_COMMAND_STATUS: u8 = 0x0f;
 const EVENT_PACKET_TYPE_CHANGED: u8 = 0x1d;
-/// How long the controller gets to answer: it does within a few milliseconds.
-const ANSWER_MS: libc::c_int = 300;
+/// How long the controller gets to answer in all: it does within a few milliseconds. The daemon's
+/// loop waits meanwhile, so this is a hard limit, not one per event.
+const ANSWER_WITHIN: Duration = Duration::from_millis(300);
 
 #[repr(C)]
 struct SockaddrHci {
@@ -177,7 +179,12 @@ fn raw_socket() -> io::Result<OwnedFd> {
 fn listen_for_events(fd: &OwnedFd, device: u16) -> io::Result<()> {
     let filter = Filter {
         types: 1 << 4,
-        events: [!0, !0],
+        // Only Command Status and Connection Packet Type Changed, so other traffic cannot keep
+        // the wait going.
+        events: [
+            1 << EVENT_COMMAND_STATUS | 1 << EVENT_PACKET_TYPE_CHANGED,
+            0,
+        ],
         opcode: 0,
     };
     let address = SockaddrHci {
@@ -206,14 +213,22 @@ fn listen_for_events(fd: &OwnedFd, device: u16) -> io::Result<()> {
     Ok(())
 }
 
-fn readable(fd: &OwnedFd) -> bool {
+/// Whether an event arrives before `deadline`.
+fn readable(fd: &OwnedFd, deadline: Instant) -> bool {
+    let left = deadline.saturating_duration_since(Instant::now());
+    let Ok(ms) = libc::c_int::try_from(left.as_millis()) else {
+        return false;
+    };
+    if ms == 0 {
+        return false;
+    }
     let mut poll = libc::pollfd {
         fd: fd.as_raw_fd(),
         events: libc::POLLIN,
         revents: 0,
     };
     // SAFETY: one pollfd that outlives the call.
-    unsafe { libc::poll(&mut poll, 1, ANSWER_MS) > 0 }
+    unsafe { libc::poll(&mut poll, 1, ms) > 0 }
 }
 
 /// Ask the controller to use the adapter's packet types on the link to `address`, when the other end
@@ -251,7 +266,8 @@ pub fn allow_packet_types(device: u16, address: &str) -> io::Result<Outcome> {
     listen_for_events(&fd, device)?;
     sys::write(fd.as_fd(), &command(link.handle, packet_types))?;
     let mut buffer = [0u8; 260];
-    while readable(&fd) {
+    let deadline = Instant::now() + ANSWER_WITHIN;
+    while readable(&fd, deadline) {
         let length = sys::read(fd.as_fd(), &mut buffer)?;
         match hear(&buffer[..length], link.handle) {
             Heard::Status(status) => {
