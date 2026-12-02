@@ -1,4 +1,4 @@
-Read an AAC configuration with A2DP 1.3 reserved channel bits as stereo or mono (Y2Linux).
+Read an AAC configuration with A2DP 1.3 reserved channel bits as stereo (Y2Linux).
 
 A sink that configures our AAC source endpoint (AirPods Pro reconnecting by
 themselves after the player woke) sends octet 3 = 0x07: stereo (0x04) plus the
@@ -15,36 +15,30 @@ That was a single valid mode, so it was accepted and BlueALSA listed an
 8 channel PCM and encoded 8 channels for a headset that decodes 2: one ear,
 the stream behind real time, and no output could be routed to it.
 
-Any configuration with one of those two bits set is now read as stereo, or as
-mono when mono is all that is asked for, in the copy the check and the new
-transport both use. Together with 0011, which stops offering the bits, the
-headphones get stereo on the first connect.
+Any configuration with one of those two bits set is now read as stereo, the
+one mode the player offers (0011) and Reborn plays, in the copy the check and
+the new transport both use. Together with 0011, which stops offering the bits,
+the headphones get stereo on the first connect.
 
 --- a/src/bluez.c
 +++ b/src/bluez.c
-@@ -507,6 +507,28 @@
+@@ -507,6 +507,22 @@
  			const void *data = g_variant_get_fixed_array(value, &size, sizeof(char));
  			memcpy(&configuration, data, MIN(size, sizeof(configuration)));
  
 +			/* Y2: an A2DP 1.3 sink that configures us may leave AAC's two low
 +			 * channel bits set (headphones that connect by themselves, AirPods Pro:
 +			 * stereo plus both, others: the 7.1 bit alone); they are reserved in
-+			 * A2DP 1.3 and mean 5.1 and 7.1 in 1.4. We offer mono and stereo only,
-+			 * so whatever they say with those bits set is no valid mode (the
-+			 * configuration was refused with A2DP.InvalidChannels) or, as the
-+			 * bare 7.1 bit, was accepted and encoded as 8 channels for a headset
-+			 * that decodes 2 (one ear, the stream behind real time). Their pick
-+			 * is stereo, or mono when mono is all they ask for: keep that one. */
++			 * A2DP 1.3 and mean 5.1 and 7.1 in 1.4. We offer stereo only (0011),
++			 * so with those bits set the configuration was refused with
++			 * A2DP.InvalidChannels or, as the bare 7.1 bit, accepted and encoded
++			 * as 8 channels for a headset that decodes 2 (one ear, the stream
++			 * behind real time). Read it as stereo, the one mode we play. */
 +			if (sep->config.codec_id == A2DP_CODEC_MPEG24 &&
 +					size == sizeof(configuration.aac)) {
 +				const uint8_t extra = AAC_CHANNEL_MODE_5_1 | AAC_CHANNEL_MODE_7_1;
-+				const uint8_t mode = configuration.aac.channel_mode;
-+				if (mode & extra) {
-+					const bool mono_only = mode & AAC_CHANNEL_MODE_MONO &&
-+							!(mode & AAC_CHANNEL_MODE_STEREO);
-+					configuration.aac.channel_mode = mono_only ?
-+							AAC_CHANNEL_MODE_MONO : AAC_CHANNEL_MODE_STEREO;
-+				}
++				if (configuration.aac.channel_mode & extra)
++					configuration.aac.channel_mode = AAC_CHANNEL_MODE_STEREO;
 +				data = &configuration;
 +			}
 +
