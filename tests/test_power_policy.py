@@ -191,7 +191,7 @@ static void wr(void *ctx,unsigned reg,unsigned value){
  if(reg==SPM_PCM_CON1)assert((value>>16)==SPM_PROJECT_CODE);
  if(!(drop_clk && reg==SPM_CLK_CON && !(value&CC_DISABLE_INFRA_PWR)))regs[reg/4]=value;
 }
-static void wait(unsigned us){delay_us+=us;assert(delay_us<=100);}
+static void wait(unsigned us){delay_us+=us;assert(delay_us<=2500);}
 static struct y2_spm_io io={0,rd,wr,wait};
 static void reset(void){memset(regs,0,sizeof regs);writes=delay_us=fetched=armed=bad_read=arm_infra=drop_clk=0;
  regs[SPM_POWER_ON_VAL1/4]=0x15820;regs[SPM_PCM_REG13_DATA/4]=R13_UART_CLK_OFF_ACK;
@@ -202,7 +202,7 @@ int main(void){
   assert(y2_spm_suspend_arm(&io,0x81000000,0,Y2_SPM_TIMER)==-EBUSY && !writes && !armed);
  }
  reset();regs[SPM_PCM_REG13_DATA/4]=0;
- assert(y2_spm_suspend_arm(&io,0x81000000,0,Y2_SPM_TIMER)==-EBUSY && !armed && delay_us==100);
+ assert(y2_spm_suspend_arm(&io,0x81000000,0,Y2_SPM_TIMER)==-EBUSY && !armed && delay_us==2500);
  assert(!(regs[SPM_POWER_ON_VAL1/4]&R7_UART_CLK_OFF_REQ));
  reset();bad_read=1;assert(y2_spm_suspend_arm(&io,0x81000000,0,Y2_SPM_TIMER)==-EIO && !armed);
  /* CPU0/debug/MCU status bits remain powered; they are not secondary CPUs. */

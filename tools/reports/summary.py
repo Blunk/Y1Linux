@@ -86,6 +86,33 @@ def stalls(text):
     return (len(lengths), max(lengths)) if lengths else None
 
 
+# The SPM state line: kernel suspends, F47 UART refusals and the UART clock-off
+# handshake of DORMANT idle (ACK latency from the #169 fix on).
+SPM_SUSPENDS = re.compile(r'mode=SPM_\S+ broken=\d+ entries=(\d+) resumes=(\d+)')
+# The status is JSON: the state's line breaks arrive as a backslash and an n.
+SPM_FIELDS = re.compile(r'(?:\\n|[\s"])(suspend_uart_busy|uart_sleep_attempts|uart_sleep_successes|'
+                        r'uart_sleep_timeouts|uart_ack_us_max|uart_slow_acks|uart_pauses)=(\d+)')
+
+
+def kernel_sleep(text):
+    """Kernel suspends and the UART handshake counts from the SPM state (None without them)."""
+    suspends = SPM_SUSPENDS.search(text or '')
+    if not suspends:
+        return None
+    fields = {}
+    for name, value in SPM_FIELDS.findall(text):
+        fields.setdefault(name, value)
+    line = '  kernel sleep: %s of %s suspends' % (suspends.group(2), suspends.group(1))
+    if fields.get('suspend_uart_busy', '0') != '0':
+        line += ', %s refused UART busy' % fields['suspend_uart_busy']
+    if 'uart_sleep_attempts' in fields:
+        line += '; idle UART ACK %s of %s' % (fields.get('uart_sleep_successes'), fields['uart_sleep_attempts'])
+    if 'uart_ack_us_max' in fields:
+        line += ', slowest %s us, %s over 100 us, %s pauses' % (
+            fields['uart_ack_us_max'], fields.get('uart_slow_acks'), fields.get('uart_pauses'))
+    return line
+
+
 def energy(text):
     """One line from energy.json: hours per state and the gauge's mAh per state (None without one)."""
     record = json_or_empty(text)
@@ -125,6 +152,9 @@ def summarize(path):
             get(status, 'storage', 'media', 'lifecycle', 'reason')
             or get(status, 'storage', 'media', 'lifecycle', 'state')),
     ]
+    asleep = kernel_sleep(texts.get(STATUS))
+    if asleep:
+        lines.append(asleep)
     spent = energy(texts.get(ENERGY))
     if spent:
         lines.append(spent)

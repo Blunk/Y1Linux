@@ -10,6 +10,7 @@
 #ifndef Y2_SPM_SUSPEND_POLICY_H
 #define Y2_SPM_SUSPEND_POLICY_H
 #include "spm-regs.h"
+#include "spm-uart-policy.h"
 #define Y2_SPM_WAKE (WAKE_SRC_KP | WAKE_SRC_EINT | WAKE_SRC_USB_CD | WAKE_SRC_THERM | WAKE_SRC_SYSPWREQ)
 /* Maintenance wake for the battery-safety check. Vendor SPM_WAKE_PERIOD is
  * 600 s (a modem-era value); each return costs ~3 s fully awake, so
@@ -55,7 +56,7 @@ static inline int y2_spm_suspend_arm(const struct y2_spm_io *io, unsigned addres
 				     unsigned infra_pdn, unsigned timer)
 {
 	unsigned infra_flag = infra_pdn ? 0 : CC_DISABLE_INFRA_PWR;
-	unsigned val, settle, n;
+	unsigned val, settle, n, ack_r13, ack_us;
 	/* Exact Y2 spm_cpusys_can_power_down: both copies must show CPUs1-3 off. */
 	if ((io->read(io->context, SPM_PWR_STATUS) | io->read(io->context, SPM_PWR_STATUS_S)) & Y2_SPM_SECONDARY_CPU_MASK)
 		return -EBUSY;
@@ -73,11 +74,7 @@ static inline int y2_spm_suspend_arm(const struct y2_spm_io *io, unsigned addres
 	io->write(io->context, SPM_PCM_CON0, CON0_CFG_KEY | CON0_IM_SLEEP_DVS);
 	val = io->read(io->context, SPM_POWER_ON_VAL1);
 	io->write(io->context, SPM_POWER_ON_VAL1, val | R7_UART_CLK_OFF_REQ);
-	for (n = 0; n < 10; n++) {
-		if (io->read(io->context, SPM_PCM_REG13_DATA) & R13_UART_CLK_OFF_ACK) break;
-		io->delay(10);
-	}
-	if (n == 10) {
+	if (y2_spm_uart_wait_ack(io, &ack_r13, &ack_us)) {
 		io->write(io->context, SPM_POWER_ON_VAL1, val);
 		return -EBUSY;
 	}

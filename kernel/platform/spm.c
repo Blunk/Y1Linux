@@ -3,6 +3,7 @@
  * Stock FM binary reconciliation: docs/knowledge/m4-end-user-power.md. */
 #include <linux/io.h>
 #include <linux/delay.h>
+#include <linux/jiffies.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
@@ -72,6 +73,13 @@ static unsigned dormant_wake, dormant_debug, dormant_event, dormant_r13;
 static u64 dormant_residency_us;
 static unsigned dormant_restore_failures;
 static struct y2_spm_uart_sleep dormant_uart_sleep;
+/* #169: a missing ACK now costs 2.5 ms with interrupts off (stock limit).
+ * After this many timeouts in a row, DORMANT skips the handshake for ten
+ * minutes, so a boot without ACKs never spins for long. */
+#define Y2_DORMANT_UART_TIMEOUT_RUN 32U
+#define Y2_DORMANT_UART_PAUSE (600 * HZ)
+static unsigned dormant_uart_timeout_run, dormant_uart_pauses;
+static unsigned long dormant_uart_resume_at;
 extern struct sleep_save_sp sleep_save_sp;
 static unsigned dormant_context_phys;
 static bool dormant_qualification;
@@ -834,6 +842,9 @@ int y2_spm_dormant_idle(void)
 	if (!READ_ONCE(dormant_budget) || READ_ONCE(dormant_budget) < -1) { ret = -EACCES; goto out_idle; }
 	dormant_stage = "qualification_backstop";
 	if (READ_ONCE(dormant_budget) > 0 && !y2_pm_dormant_backstop_ready()) { ret = -EACCES; goto out_idle; }
+	dormant_stage = "uart_pause";
+	if (dormant_uart_timeout_run >= Y2_DORMANT_UART_TIMEOUT_RUN &&
+	    time_before(jiffies, READ_ONCE(dormant_uart_resume_at))) { ret = -EBUSY; goto out_idle; }
 	dormant_stage = "linux_context";
 	if (!y2_dormant_context_ready()) { ret = -EIO; goto out_idle; }
 	dormant_stage = "timer_handoff";
@@ -889,6 +900,12 @@ int y2_spm_dormant_idle(void)
 			if (dormant_uart_sleep.result)
 				dormant_stage = dormant_uart_sleep.result == -EBUSY ? "UART_BUSY" : "uart_sleep_request";
 			if (dormant_qualification) y2_pm_mark(Y2_PM_DORMANT_ABORTED, ret);
+		}
+		if (ret != -EBUSY || dormant_uart_sleep.result != -EBUSY) {
+			dormant_uart_timeout_run = 0;
+		} else if (++dormant_uart_timeout_run >= Y2_DORMANT_UART_TIMEOUT_RUN) {
+			WRITE_ONCE(dormant_uart_resume_at, jiffies + Y2_DORMANT_UART_PAUSE);
+			dormant_uart_pauses++;
 		}
 	}
 	if (!ret) {
@@ -1036,7 +1053,7 @@ static ssize_t state_show(struct device *dev, struct device_attribute *attr, cha
 	ret += sysfs_emit_at(buf, ret, "dormant_attempts=%u dormant_successes=%u dormant_residency_us=%llu dormant_restore_failures=%u dormant_budget=%d dormant_wake=%#x dormant_debug=%#x dormant_event=%#x dormant_r13=%#x pcm_words=480 pcm_origin=MT6582_d53dd75c_dpidle\n",
 		dormant_attempts, dormant_successes, dormant_residency_us, dormant_restore_failures,
 		READ_ONCE(dormant_budget), dormant_wake, dormant_debug, dormant_event, dormant_r13);
-	ret += sysfs_emit_at(buf, ret, "uart_sleep_request=%u uart_sleep_ack=%u uart_sleep_attempts=%u uart_sleep_successes=%u uart_sleep_timeouts=%u uart_sleep_restore_failures=%u uart_sleep_result=%d uart_sleep_rejection=%s uart_power_before=%#x uart_power_request=%#x uart_power_after=%#x uart_r13_before=%#x uart_r13_ack=%#x uart_request_live=%u uart_ack_live=%u\n",
+	ret += sysfs_emit_at(buf, ret, "uart_sleep_request=%u uart_sleep_ack=%u uart_sleep_attempts=%u uart_sleep_successes=%u uart_sleep_timeouts=%u uart_sleep_restore_failures=%u uart_sleep_result=%d uart_sleep_rejection=%s uart_power_before=%#x uart_power_request=%#x uart_power_after=%#x uart_r13_before=%#x uart_r13_ack=%#x uart_request_live=%u uart_ack_live=%u uart_ack_us=%u uart_ack_us_max=%u uart_slow_acks=%u uart_pauses=%u\n",
 		dormant_uart_sleep.request, dormant_uart_sleep.ack, dormant_uart_sleep.attempts,
 		dormant_uart_sleep.successes, dormant_uart_sleep.timeouts, dormant_uart_sleep.restore_failures,
 		dormant_uart_sleep.result, dormant_uart_sleep.result == -EBUSY ? "UART_BUSY" :
@@ -1044,7 +1061,9 @@ static ssize_t state_show(struct device *dev, struct device_attribute *attr, cha
 		dormant_uart_sleep.power_before, dormant_uart_sleep.power_request, dormant_uart_sleep.power_after,
 		dormant_uart_sleep.r13_before, dormant_uart_sleep.r13_ack,
 		!!(spm_read(spm_base, SPM_POWER_ON_VAL1) & R7_UART_CLK_OFF_REQ),
-		!!(spm_read(spm_base, SPM_PCM_REG13_DATA) & R13_UART_CLK_OFF_ACK));
+		!!(spm_read(spm_base, SPM_PCM_REG13_DATA) & R13_UART_CLK_OFF_ACK),
+		dormant_uart_sleep.ack_us, dormant_uart_sleep.ack_us_max, dormant_uart_sleep.slow_acks,
+		dormant_uart_pauses);
 	raw_spin_unlock_irqrestore(&spm_lock, flags);
 	return ret;
 }
