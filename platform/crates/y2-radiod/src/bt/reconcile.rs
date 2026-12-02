@@ -108,11 +108,44 @@ impl Controller {
         record.ended = None;
         self.journal
             .event("peer_connected", serde_json::json!({"audio": dev.audio}));
+        self.fast_packet_types(dev);
         // A trusted headset that connects becomes the one to reconnect (as y2-bt-reconnect did).
         if dev.reconnectable() && self.desired.preferred.as_deref() != Some(dev.address.as_str()) {
             self.desired.preferred = Some(dev.address.clone());
             self.desired.save_preferred(&self.root);
         }
+    }
+
+    /// A link the headphones opened stays on the basic packet types, which carry about 60% of a
+    /// 131 kbit/s AAC stream with Wi-Fi on (a second of music, a pause, a second, ...); one the player
+    /// opened is moved to the fast ones by the controller. Ask for them on the headphones' link too.
+    fn fast_packet_types(&mut self, dev: &world::Dev) {
+        if !dev.audio {
+            return;
+        }
+        let device = self
+            .world
+            .adapter
+            .as_ref()
+            .and_then(|adapter| y2p_core::hci::adapter_index(&adapter.path))
+            .unwrap_or(0);
+        let fields = match y2p_core::hci::allow_packet_types(device, &dev.address) {
+            Ok(outcome) if outcome.outgoing => return,
+            Ok(outcome) => serde_json::json!({
+                "handle": outcome.handle,
+                "asked": format!("{:#06x}", outcome.packet_types),
+                "status": outcome.status,
+                "now": outcome.changed_to.map(|types| format!("{types:#06x}")),
+            }),
+            Err(error) => {
+                self.journal.event(
+                    "packet_types_failed",
+                    serde_json::json!({"error": error.to_string()}),
+                );
+                return;
+            }
+        };
+        self.journal.event("packet_types", fields);
     }
 
     fn disconnected(&mut self, dev: &world::Dev) {

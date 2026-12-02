@@ -7,6 +7,7 @@ pub mod clock;
 pub mod command;
 pub mod devices_support;
 pub mod digest;
+pub mod hci;
 pub mod json;
 pub mod lenient;
 pub mod lock;
