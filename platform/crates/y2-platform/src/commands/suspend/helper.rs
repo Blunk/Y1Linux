@@ -15,6 +15,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 mod backoff;
 mod kernel;
+mod power_key;
 
 use super::{
     admission::{
@@ -27,6 +28,7 @@ use super::{
 };
 use kernel::enter;
 pub use kernel::{Kernel, Pm};
+use power_key::PowerKey;
 use serde_json::{Map, Value};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::{fs::File, io, os::unix::fs::MetadataExt, path::Path, sync::atomic::Ordering};
@@ -230,6 +232,8 @@ impl Run {
                 count = pm.wakeup_count(root)?;
             }
             woken(root, &previous_irqs)?;
+            // Opened before the entry so its events of the sleep are kept for the return.
+            let mut power_key = PowerKey::open(root);
             let Some(current) = count.clone().filter(|c| is_decimal(c)) else {
                 return Err(E::refused("wakeup_count_unavailable"));
             };
@@ -267,8 +271,12 @@ impl Run {
             if !self.restored_kernel {
                 return Err(E::RuntimeError("kernel_exit_not_proven".into()));
             }
-            if !timer_only(&value, &spm_state(root)) {
+            let pressed = power_key.as_mut().and_then(PowerKey::pressed);
+            if !timer_only(&value, &spm_state(root), pressed) {
                 break;
+            }
+            if value.wake_irqs_after() != value.wake_irqs_before.clone().unwrap_or_default() {
+                progress(root, "power_irq_without_press");
             }
             // No display, input reactivation, radio restore or library scan during a maintenance
             // return. Safety daemon gets a normal tick; the following admission also reads the
@@ -571,9 +579,9 @@ fn marker(root: &Root, pm: &mut dyn Pm, stage: &str) -> Result<(), E> {
     pm.control(root, "/sys/firmware/y2_pm/stage", &format!("{stage}\n"))
 }
 
-/// A return only the SPM maintenance timer woke: proven on this boot, the Power and RTC counts
-/// unchanged.
-fn timer_only(value: &Receipt, spm: &Map<String, Value>) -> bool {
+/// A return only the SPM maintenance timer woke: proven on this boot, the RTC count unchanged and
+/// the Power count too, unless the key's input device proves no press arrived (`pressed`).
+fn timer_only(value: &Receipt, spm: &Map<String, Value>, pressed: Option<bool>) -> bool {
     let (before, after) = (
         value.wake_irqs_before.clone().unwrap_or_default(),
         value.wake_irqs_after(),
@@ -583,9 +591,10 @@ fn timer_only(value: &Receipt, spm: &Map<String, Value>) -> bool {
         .is_some_and(|p| p.kernel_completed && p.same_boot == Some(true))
         && spm.get("timer_wake").and_then(Value::as_str) == Some("1")
         && ["power", "rtc"].iter().all(|name| {
-            before
-                .get(*name)
-                .is_some_and(|b| after.get(*name) == Some(b))
+            (*name == "power" && pressed == Some(false))
+                || before
+                    .get(*name)
+                    .is_some_and(|b| after.get(*name) == Some(b))
         })
 }
 

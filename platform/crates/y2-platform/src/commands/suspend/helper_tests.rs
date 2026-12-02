@@ -5,6 +5,7 @@
 //! each pause moves on, and the commands are answered by the fixture root's runner.
 // SPDX-License-Identifier: GPL-2.0-only
 use super::kernel::{control_write, kernel_sleep, write};
+use super::power_key;
 use super::{
     execute, operation_locks, screen_first, Pm, APPLICATION_READY_WAIT_S, RADIO_QUIESCE_SECONDS,
     STALE_COUNT_RETRIES,
@@ -78,6 +79,14 @@ impl Tree {
     fn press(&self) {
         self.counts.lock().unwrap().0 += 1;
         self.irqs();
+    }
+
+    /// The PMIC key input device, holding `events` (the kernel's `input_event`s).
+    fn power_key(&self, events: &[Vec<u8>]) {
+        self.write("/sys/class/input/event0/device/name", "mtk-pmic-keys\n");
+        let path = self.base.join("dev/input/event0");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, events.concat()).unwrap();
     }
 
     fn alarm(&self) {
@@ -689,6 +698,50 @@ fn battery_notification_during_maintenance_uses_a_fresh_handshake() {
     let receipt = p.receipt();
     assert_eq!(receipt["maintenance_wakes"], 1);
     assert_eq!(receipt["product"]["wake_reason"], "rtc");
+    assert_eq!(p.rpc(), ["sleep_prepare", "sleep_restore"]);
+}
+
+/// A timer return whose Power IRQ count rose by 2 (press and release edges), with `down` the
+/// key's input events of that sleep: `true` a real press, `false` only releases.
+fn timer_return_with_power_irqs(down: bool) -> (Player, Rc<Cell<u32>>) {
+    let p = Player::new();
+    p.tree.power_key(&[]);
+    let entries = Rc::new(Cell::new(0));
+    let (tree, n) = (p.tree.clone(), entries.clone());
+    p.enter(move || {
+        n.set(n.get() + 1);
+        if n.get() == 1 {
+            tree.counts.lock().unwrap().0 += 2;
+            tree.power_key(&[
+                power_key::event(1, 116, i32::from(down)),
+                power_key::event(0, 0, 0),
+                power_key::event(1, 116, 0),
+                power_key::event(0, 0, 0),
+            ]);
+        }
+        tree.returned(n.get() == 1, false);
+        Ok(())
+    });
+    (p, entries)
+}
+
+#[test]
+fn power_irqs_without_a_press_at_a_timer_return_stay_dark() {
+    // 2026-12-02 (9.3.46): wake=0x1, mtk-pmic-keys 16 -> 18, nobody touched the player.
+    let (p, entries) = timer_return_with_power_irqs(false);
+    assert_eq!(p.run_sleep(), 0);
+    assert_eq!(entries.get(), 2);
+    let receipt = p.receipt();
+    assert_eq!(receipt["maintenance_wakes"], 1);
+    assert!(stages(&receipt).contains(&"power_irq_without_press".to_owned()));
+}
+
+#[test]
+fn a_power_press_at_a_timer_return_restores() {
+    let (p, entries) = timer_return_with_power_irqs(true);
+    assert_eq!(p.run_sleep(), 0);
+    assert_eq!(entries.get(), 1);
+    assert_eq!(p.receipt()["product"]["wake_reason"], "power");
     assert_eq!(p.rpc(), ["sleep_prepare", "sleep_restore"]);
 }
 
