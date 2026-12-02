@@ -77,6 +77,8 @@ struct Fake {
     /// Who registered the pairing agent, and the agent's answer to AuthorizeService.
     agent: Option<String>,
     authorized: Option<bool>,
+    /// What the agent answered to the last PIN or passkey request: the PIN, or none when refused.
+    pin_answer: Option<Option<String>>,
     /// The owner's name for the adapter (BlueZ's stored Alias); none: main.conf's Name.
     alias: Option<String>,
 }
@@ -320,6 +322,9 @@ enum Control {
     Bond,
     /// The car opens its audio: BlueZ asks the agent (from another thread, as BlueZ waits).
     Authorize(String),
+    /// An older car asks for a PIN (`RequestPinCode`) or the owner's typing of its digits
+    /// (`RequestPasskey`): from another thread, as BlueZ waits.
+    AskCode(String, &'static str),
 }
 
 fn act(fake: &Arc<Mutex<Fake>>, control: Control, connection: &Connection) {
@@ -358,6 +363,25 @@ fn act(fake: &Arc<Mutex<Fake>>, control: Control, connection: &Connection) {
                         (DbusPath::from(DEVICE), super::world::SINK),
                     );
                 fake.lock().expect("fake").authorized = Some(answer.is_ok());
+            });
+            return;
+        }
+        Control::AskCode(bus, member) => {
+            let (fake, agent) = (fake.clone(), agent());
+            std::thread::spawn(move || {
+                let mut channel = Channel::open_private(&bus).expect("bus");
+                channel.register().expect("register");
+                let asking = Connection::from(channel);
+                let proxy = asking.with_proxy(agent, super::agent::PATH, Duration::from_secs(3));
+                let device = (DbusPath::from(DEVICE),);
+                let answer: Result<(String,), dbus::Error> = if member == "RequestPinCode" {
+                    proxy.method_call("org.bluez.Agent1", member, device)
+                } else {
+                    proxy
+                        .method_call::<(u32,), _, _, _>("org.bluez.Agent1", member, device)
+                        .map(|(n,)| (n.to_string(),))
+                };
+                fake.lock().expect("fake").pin_answer = Some(answer.ok().map(|(pin,)| pin));
             });
             return;
         }
@@ -942,6 +966,57 @@ fn a_car_pairs_from_its_side() {
         .expect("the car is used for audio");
 }
 
+/// Y2Reborn #239: an older car head unit asks for a PIN. The player answers with a fresh 4-digit
+/// one that the screen shows (the owner types it on the car) once the owner says yes; no, or
+/// asking for the owner's typing of digits (not offered), is refused.
+fn a_car_asks_for_a_pin() {
+    let Some(h) = Harness::start(
+        "pin",
+        Fake {
+            stranger: true,
+            ..Fake::default()
+        },
+    ) else {
+        return;
+    };
+    h.until(LONG, |s| s.powered).expect("powered");
+    fake_until(&h, Duration::from_secs(5), |f| f.agent.is_some()).expect("agent registered");
+    let answer = h.ask(Request::Scan { on: true });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    let bus = h._bus.address.clone();
+    let ask = |member| {
+        h.fake.lock().expect("fake").pin_answer = None;
+        let _ = h.control.send(Control::AskCode(bus.clone(), member));
+    };
+    ask("RequestPinCode");
+    let asked = h
+        .until(Duration::from_secs(5), |s| s.pairing.is_some())
+        .expect("the PIN is shown");
+    let display = asked.pairing.expect("question").display;
+    let pin = display.strip_prefix("Type PIN ").expect("PIN text");
+    assert!(
+        pin.len() == 4 && pin.bytes().all(|b| b.is_ascii_digit()),
+        "{display}"
+    );
+    let answer = h.ask(Request::Confirm { accept: true });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    let done = fake_until(&h, Duration::from_secs(5), |f| f.pin_answer.is_some())
+        .expect("the car's request is answered");
+    assert_eq!(done.pin_answer, Some(Some(pin.to_owned())), "the shown PIN");
+    ask("RequestPinCode");
+    h.until(Duration::from_secs(5), |s| s.pairing.is_some())
+        .expect("asked again");
+    let answer = h.ask(Request::Confirm { accept: false });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    let done =
+        fake_until(&h, Duration::from_secs(5), |f| f.pin_answer.is_some()).expect("answered");
+    assert_eq!(done.pin_answer, Some(None), "no: refused");
+    ask("RequestPasskey");
+    let done =
+        fake_until(&h, Duration::from_secs(5), |f| f.pin_answer.is_some()).expect("answered");
+    assert_eq!(done.pin_answer, Some(None), "typing digits here: refused");
+}
+
 /// Y2Reborn #217: the owner names the player. BlueZ gets the name as the adapter's Alias and the
 /// published state shows it; a name too long is refused and changes nothing; an empty one puts
 /// main.conf's back.
@@ -995,5 +1070,6 @@ fn field_failures_against_a_fake_bluez() {
     codec_reload_reconnects_cleanly();
     quick_drops_park_the_headset();
     a_car_pairs_from_its_side();
+    a_car_asks_for_a_pin();
     the_owner_renames_the_player();
 }
