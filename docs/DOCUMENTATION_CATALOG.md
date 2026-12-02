@@ -13,7 +13,7 @@ document links, rather than relocating or deleting proof. See the
 [shared knowledge rules](KNOWLEDGE_BASE.md)
 and the other repository's catalog for product-wide context.
 
-Indexed pages: **372**. Explicit scope notices: **228**.
+Indexed pages: **373**. Explicit scope notices: **228**.
 
 ## Entry
 
@@ -393,6 +393,7 @@ Indexed pages: **372**. Explicit scope notices: **228**.
 | [Y2Linux 1.0 Beta 9.3.47 report](validation/Y2-LINUX-1.0-BETA-9.3.47.md) | Beta 9.3.47 (Baseline 299): hold menus scroll apart from the list under them in skins (Y2Reborn #237), the critical low-battery banner leaves once dismissed (#238), Cyrillic and Greek in skin fonts and bold in Reborn's own fonts (#221) |
 | [Y2Linux 1.0 Beta 9.3.48 report](validation/Y2-LINUX-1.0-BETA-9.3.48.md) | Beta 9.3.48 (Baseline 300): review of the player's screens (Y2Reborn PR #240): playlist moves end with their page, Storage banner and scrolling actions, CJK lyrics no longer blank, Reborn Light leaves films alone, less work per frame |
 | [Y2Linux 1.0 Beta 9.3.49 report](validation/Y2-LINUX-1.0-BETA-9.3.49.md) | Beta 9.3.49 (Baseline 301): Shuffle All on artist pages (Y2Reborn #245), the queue place on Now Playing (#188), a large Install ID (Y2Linux #153), skin errors in full and picture sizes named (#161) |
+| [Y2Linux 1.0 Beta 9.3.51 report](validation/Y2-LINUX-1.0-BETA-9.3.51.md) | Beta 9.3.51 (Baseline 303): sleep on every start (UART ACK waits the stock 2.5 ms, Y2Linux #169), AAC stereo only for headphones that connect by themselves (PR #165), fast packet types on their links (PR #166), PIN pairing for older car radios (Y2Reborn #239, PR #167) |
 | [Y2Linux 1.0 Beta 9.3.25 report](validation/Y2-LINUX-1.0-BETA-9.3.25.md) | Beta 9.3.25 (Baseline 248): videos (own hardware decoder driver, H.264 and MPEG-4 on the video chip, Videos in Reborn; early version), genres split at "/" (Y2Reborn #124) |
 | [Y2Linux 1.0 Beta 9.3.24 report](validation/Y2-LINUX-1.0-BETA-9.3.24.md) | Beta 9.3.24 (Baseline 235): SBC XQ removed (Y2Reborn #123), battery level after charging while off (#113), encoder rate log in reports |
 | [Y2Linux 1.0 Beta 9.3.19 report](validation/Y2-LINUX-1.0-BETA-9.3.19.md) | Beta 9.3.19 (Baseline 228): the update message works again and is opt-in: Update Notifications on Software Update, off by default (Y2Reborn #97) |
