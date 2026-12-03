@@ -472,7 +472,7 @@
     {
       "path": "drivers/video/backlight/system-idle.h",
       "source": "kernel/platform/system-idle.h",
-      "sha256": "997d11bf70834f3cb043665eee116763d58b3874dd3e7f239fec22173d30c83b"
+      "sha256": "113c492ec70b3f28b2ea18cfe5878b6a32e24ed1dd6ed6f868bfa42b2e211a61"
     },
     {
       "path": "sound/soc/mediatek/y1-mt6572-afe.c",
@@ -536,22 +536,22 @@
     },
     {
       "path": "drivers/bluetooth/y1-conn-btif.c",
-      "source": "kernel/platform/connectivity/btif.c",
+      "source": "kernel/y1/connectivity/btif.c",
       "sha256": "75fd29bf0837f14b3e24b1ef47afd282a01bbf332b607b9f6a1473fcee40c903"
     },
     {
       "path": "drivers/bluetooth/y1-conn-stp.c",
-      "source": "kernel/platform/connectivity/stp.c",
+      "source": "kernel/y1/connectivity/stp.c",
       "sha256": "1ce2bc13d0518ecd5a1e8fecc2d11fef20545fec14a5fe9e521480bb7a1219d8"
     },
     {
       "path": "drivers/bluetooth/y1-conn-hci.c",
-      "source": "kernel/platform/connectivity/hci.c",
+      "source": "kernel/y1/connectivity/hci.c",
       "sha256": "cceda8f75410a022bc265220bcf1347c0ece26fa5bf115a53e9347ca7bd79766"
     },
     {
       "path": "drivers/bluetooth/y1-conn-fm.c",
-      "source": "kernel/platform/connectivity/fm.c",
+      "source": "kernel/y1/connectivity/fm.c",
       "sha256": "95429b7268b2925ad93db95fc190977261581e5aac499de4546cce915a077412"
     },
     {
@@ -567,17 +567,17 @@
     {
       "path": "drivers/soc/mediatek/system-idle.h",
       "source": "kernel/platform/system-idle.h",
-      "sha256": "997d11bf70834f3cb043665eee116763d58b3874dd3e7f239fec22173d30c83b"
+      "sha256": "113c492ec70b3f28b2ea18cfe5878b6a32e24ed1dd6ed6f868bfa42b2e211a61"
     },
     {
       "path": "drivers/soc/mediatek/system-idle-policy.h",
       "source": "kernel/platform/system-idle-policy.h",
-      "sha256": "622a61fb0f0a5d09052db471c0e0bb24db6925325745bbd0c88774509255f9ac"
+      "sha256": "81531ba6e770f4133e40424a5941890e793c75b8353f69b02df136bf0c54b73e"
     },
     {
       "path": "sound/soc/mediatek/system-idle.h",
       "source": "kernel/platform/system-idle.h",
-      "sha256": "997d11bf70834f3cb043665eee116763d58b3874dd3e7f239fec22173d30c83b"
+      "sha256": "113c492ec70b3f28b2ea18cfe5878b6a32e24ed1dd6ed6f868bfa42b2e211a61"
     },
     {
       "path": "drivers/soc/mediatek/dpidle-pcm.h",
@@ -632,7 +632,7 @@
     {
       "path": "drivers/soc/mediatek/workload.c",
       "source": "kernel/platform/workload.c",
-      "sha256": "0c6b1a042ab90b4f927fb9ef957ae01bd12990541707835310b69fe1bf0b211c"
+      "sha256": "b202098e09852d1794908025654a5e00bc6f9dad00e528b6a3b9cee5fee1a086"
     }
   ]
 }

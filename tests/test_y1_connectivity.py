@@ -74,13 +74,14 @@ class Y1ConnectivityFacts(unittest.TestCase):
     def test_the_y2_sources_are_shared_unchanged_and_pinned(self):
         manifest = json.loads((ROOT / 'kernel/patches-y1/manifest.json').read_text())
         added = {a['path']: a['source'] for a in manifest['added'] if a['path'].startswith('drivers/bluetooth/')}
-        # The FM tuner (docs/planning/Y1-FM-PLAN.md): the Y2's stp.c with its FM channel and fm.c, unchanged.
-        shared = {'btif.c', 'stp.c', 'hci.c', 'firmware.c', 'fm.c'}
+        # btif.c, stp.c, hci.c and fm.c are the Y1's reviewed copies since the rebase onto 9.3.53: the Y2's
+        # STP power saving (stp-psm.c) runs through them and needs conn.h fields the Y1's conn.h does not have.
+        shared = {'firmware.c'}
         for name in shared:
             self.assertEqual(added['drivers/bluetooth/y1-conn-' + name], 'kernel/platform/connectivity/' + name)
         for header in ('protocol.h', 'fm-protocol.h'):
             self.assertEqual(added['drivers/bluetooth/' + header], 'kernel/platform/connectivity/' + header)
-        for own in ('core.c', 'wmt.c'):
+        for own in ('core.c', 'wmt.c', 'btif.c', 'stp.c', 'hci.c', 'fm.c'):
             self.assertEqual(added['drivers/bluetooth/y1-conn-' + own], 'kernel/y1/connectivity/' + own)
         self.assertEqual(added['drivers/bluetooth/conn.h'], 'kernel/y1/connectivity/conn.h')
         # No Y2 modem or SPM code in the Y1 driver; the Y2's Wi-Fi subtree is not copied either: the Y1 builds
