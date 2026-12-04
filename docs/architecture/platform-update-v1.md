@@ -69,9 +69,44 @@ y2-platform update check --url https://owner.example/release/manifest.json
 y2-platform update stage --url https://owner.example/release/manifest.json
 # An owner-delivered directory is also supported, without a wall-clock dependency:
 y2-platform update stage --package /data/owner-signed-package
+# Only the release the owner approved (Reborn's Update Now passes the offered sequence):
+y2-platform update stage --sequence 19900
 y2-platform update status
 y2-platform update apply
 ```
+
+### The signed release index (shipped channel)
+
+The shipped channel (`tools/update/channel.json`) names an `index_url` and a `release_url` with `{tag}`.
+Every GitHub release carries `releases.json` and its detached Ed25519 `releases.sig`, signed with the
+release key by `tools/production/release.py publish` (`tools/update/package.py release_index`):
+
+```json
+{"schema": "org.y2linux.release-index/v1", "product": "Y2", "key_id": "platform-v1-release-20261015",
+ "serial": 1764500000,
+ "latest": {"tag": "baseline-296", "release_version": "1.0.0-beta.9.3.44", "sequence": 20100,
+            "manifest_sha256": "…"},
+ "withdrawn": [{"sequence": 20000, "release_version": "…", "reason": "…"}]}
+```
+
+- **Check** fetches the index from `releases/latest/download/`, the core verifies it (`check-index`: an
+  active trust-store key, this product, a safe tag, the sequence within the key's range, the offer not
+  withdrawn) and keeps the highest `serial` it accepted in `release-index.json`: an older index is
+  refused, so a withdrawal cannot be hidden by replaying one. The manifest is then fetched from that
+  release's **tag** (`releases/download/<tag>/`), and the core's `_manifest_sha256` must equal the
+  index's (`update_release_index_mismatch` otherwise). download.json records the offer's `tag` and
+  `manifest_sha256`.
+- **Update Now** (`stage --sequence N`) downloads the release it showed, from its tag, even when a newer
+  one came out since (the next check offers that one). If the index lists N as withdrawn, nothing is
+  downloaded: download.json offers the index's current release and the stage fails with
+  `update_release_withdrawn`. Any other sequence than the offer's: `update_release_changed` (#157).
+- **Withdrawing** (`release.py withdraw --tag … --reason … --yes`) re-signs the index with the release
+  listed under `withdrawn`; if it was the newest, the newest earlier good release becomes `latest`,
+  is marked latest on GitHub (players before the index read `releases/latest/download/manifest.json`,
+  which then refuses as a downgrade, i.e. up to date) and carries the new index. The release page gets
+  a "Withdrawn" line. A player that already installed it stays on it; the next release replaces it.
+- A channel whose latest release has no `releases.json` yet (404), an owner's own `manifest_url` and
+  local packages are read as before.
 
 Network requests use standard Python/OpenSSL HTTPS verification, established
 platform clock/CSPRNG readiness, no proxies, credentials-in-URL, query tricks or

@@ -74,6 +74,11 @@ changes while one is open.
   `AuthorizeService` is answered without a second question, and once BlueZ bonded it the daemon
   trusts it, hides the player again and uses it for audio like headphones paired here
   (`adopt_welcomed`). Bluetooth off, a sleep or a pairing of our own end the visibility early.
+- **The player's name** (`bt/requests.rs` `rename`, Y2Reborn #217): `DeviceName` sets the adapter's `Alias`, the
+  name cars, phones and headphones list the player by (trimmed, at most `radiod::NAME_MAX_BYTES`, no control
+  characters; empty puts back main.conf's `Name=Y2Linux`). BlueZ keeps it in the adapter's `settings` file, so it
+  outlives restarts and system updates; the full and Bluetooth-bond resets clear it. `State.bluetooth.name` shows
+  the Alias while the adapter is there. A device paired before a rename may keep showing the name it learned.
 
 ## Records
 
@@ -85,6 +90,7 @@ changes while one is open.
 | `/data/bluetooth/codec-history.json` | daemon | daemon |
 | `/data/system/platform/bluetooth-journal.jsonl` | daemon (state changes, calls, disconnect reasons, recovery) | error reports |
 | `/run/y2/radiod-state.json` | daemon | service daemon (coexistence, Wi-Fi power save), error reports |
+| `/data/bluetooth/bluez/<adapter>/settings` `Alias=` | BlueZ, when the daemon sets the player's name | BlueZ, error reports (to replace the name) |
 
 `status` asks the daemon on its socket for `bluetooth.reconnect`. BlueZ's and BlueALSA's objects and the encoder
 statistics in `status` still come from `y2-bt-observe` (read-only).
@@ -99,7 +105,9 @@ back-pressure only reaches the client. Three BlueALSA and platform rules follow:
 
 - **Bounded catch-up** (`buildroot/patches/bluez-alsa/0009`, `src/shared/y2-catchup.h`): at most 200 ms of
   audio is owed after a stall, sent at no more than 4/3 of real time; the rest is forgotten (the music
-  continues from where it stopped). On time, or late by ordinary jitter, nothing changes.
+  continues from where it stopped). On time, or late by ordinary jitter, nothing changes. Each such stall
+  is one warning in the system log (`Y2 stall: stream N ms behind real time`; bluealsad runs with
+  `--syslog` since 9.3.34), which `tools/reports/summary.py` counts.
 - **Silence while a client is late** (`0010`, `src/y2-filler.h`): once a client has played, an A2DP source
   stream that gets no audio for 100 ms is fed silence until audio returns, the client drains or closes. A
   started stream therefore always carries packets, whatever the player's own audio thread does.

@@ -228,6 +228,21 @@
             pmsg-size = <0x20000>;
             no-map;
         };
+        /* Y2Linux #145: the video decoder's frames (1-4 MiB each, up to ~122 MiB for 1080p) need
+         * physically contiguous memory, which a full page cache had fragmented away. CMA lends this
+         * area to movable pages (page cache) and migrates them out when the decoder asks. Placed
+         * in lowmem (memory starts at 0x80000000, highmem at ~0xb0100000) above the initrd: the
+         * driver writes its buffers through page_address(), and CMA would otherwise prefer
+         * highmem. Recovery has it too: its tree differs only in bootargs, and the area is page
+         * cache there like anywhere else. */
+        linux,cma {
+            compatible = "shared-dma-pool";
+            reusable;
+            size = <0x08000000>;
+            alignment = <0x00400000>;
+            alloc-ranges = <0x90000000 0x18000000>;
+            linux,cma-default;
+        };
     };
     cpus {
         enable-method = "innioasis,y2-smp";

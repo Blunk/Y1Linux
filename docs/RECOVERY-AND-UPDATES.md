@@ -64,16 +64,23 @@ The recovery that installs an update is always the one built with that update.
 
 ## What happens during an update
 
-1. **Check** (daily on Wi-Fi, or *Check for Updates*): the player downloads only the small
-   `manifest.json` and its signature from the GitHub release and checks them against the
-   built-in release key (Ed25519). A release with a lower or equal version number is refused, so
-   nobody can push an old, vulnerable version back.
+1. **Check** (daily on Wi-Fi, or *Check for Updates*): the player reads a small signed list of
+   releases (`releases.json`) that names the newest release and any release that was withdrawn,
+   then downloads only that release's `manifest.json` and its signature, from that release's own
+   folder, and checks both against the built-in release key (Ed25519). A release with a lower or
+   equal version number is refused, so nobody can push an old, vulnerable version back.
+   **Update Now** then installs exactly the version the page showed, even if a newer one came out
+   meanwhile (the next check offers that one). A release that was withdrawn after it came out is
+   never downloaded: the page offers the current one instead.
 2. **Update Now** (one step since Beta 7.1) needs the charger or at least half a battery; the
    player says so before it downloads anything. **Download**: the three payloads (system, boot
    image, recovery image), each checked against the SHA-256 the signed manifest pins, then
    decoded once to prove they are complete (**Check**). It makes room first if needed (old logs
    only; never music or settings). One screen shows the steps Download · Check · Install with
-   progress, speed and time left; Cancel stops the download and changes nothing.
+   progress, speed and time left; Cancel stops the download and changes nothing. Update Now
+   installs only the version the page showed: when a newer release came out since the last
+   check, nothing is downloaded and the page shows the new version to approve again
+   (Y2Reborn #192). The download screen and *Ready to Install* name the version.
 3. **Install**: right after the check the normal system writes the new recovery image into
    RECOVERY, reads it back, sets `boot-recovery` in MISC and restarts by itself.
 4. **In the recovery** (the screen shows *Installing Update*, step and time left):
@@ -130,9 +137,45 @@ the stock `recovery.img` to the RECOVERY row with SP Flash Tool (Download Only, 
 Updates then stop working until the Y2 recovery image is flashed again. The full way back to
 stock is in [INSTALL](INSTALL.md#going-back-to-stock).
 
+## On the Y1
+
+The Y1 port ([INSTALL](INSTALL.md)) uses the same chain: the same updater (built for the Y1's eMMC as
+`y1-update-core`), the same checks, backups, readbacks, health confirmation and way back. What differs
+([Y1 recovery plan](planning/Y1-RECOVERY-PLAN.md)):
+
+- **The door is a flag in the clock chip, not MISC.** The Y1's bootloader reads MISC but then lets its charging
+  check decide, which only ever starts the normal system, charge mode or nothing. The one thing that carries
+  "start RECOVERY" through is a recovery flag in the RTC (PDN1), which stock Android's own `reboot recovery` sets.
+  The updater sets the flag together with the MISC request and clears both together; LK clears the flag at every
+  start, so the recovery sets it again as soon as it runs, and an interrupted install comes back to the recovery.
+  MISC stays the record the normal system's rescue reads.
+- **The rescue restarts instead of switching off.** When a normal start finds an unfinished update and asks for
+  the recovery again, the Y2 switches off; the Y1 restarts, since with the flag set a plain restart starts the
+  recovery.
+- **RECOVERY is written once with mtkclient**, not SP Flash Tool, together with the first install. A Y1 that was
+  installed before (with RECOVERY left stock) gets the recovery image either the same way or with its first update,
+  which writes it like every update does.
+- **The guard** (the Y1 has no partition table Linux reads; each image's device tree lists its windows):
+
+  | Running from | May write |
+  | --- | --- |
+  | BOOTIMG (normal system) | RECOVERY, MISC, USRDATA |
+  | RECOVERY (recovery image) | BOOTIMG, ANDROID (the system), MISC, USRDATA |
+
+- **Sizes**: BOOTIMG and RECOVERY are 6 MiB each (the Y2's 16 MiB), the system goes into the 650 MiB ANDROID
+  partition. The recovery image is the normal kernel with a recovery device tree; both carry the installer.
+- **Its own releases**: the Y1 checks [Blunk/Y1Linux](https://github.com/Blunk/Y1Linux/releases), signed with the
+  Y1 release key; its packages name the player (`"device": "y1"`, `Y1Linux-M1` / `Y1Recovery-1`), and each
+  player's updater refuses the other's.
+- **Tested on the Y1** (2026-11-12): install, cancel, a failed health check with the automatic way back, and going
+  back once by hand. An install cut off by a flat battery and a frozen installer could not be caused on the Y1 (no
+  reset button, no shell while the installer runs); both are covered by the host tests and the Y2's device runs.
+
 ## For developers
 
 - Contract, journal states and failure handling: [platform OTA v2](architecture/platform-ota-v2.md).
 - Writing only the recovery image to an existing install: [one-time recovery install](architecture/ota-recovery-install.md).
-- Releases are made with `tools/update/package.py` and published as GitHub releases; the player
-  reads `releases/latest/download/manifest.json`.
+- Releases are made with `tools/update/package.py` and published as GitHub releases with a signed
+  release index; the player reads `releases/latest/download/releases.json` and then the release's tag
+  (players before 9.3.44: `releases/latest/download/manifest.json`). `release.py withdraw` takes a
+  release back ([details](architecture/platform-update-v1.md#the-signed-release-index-shipped-channel)).

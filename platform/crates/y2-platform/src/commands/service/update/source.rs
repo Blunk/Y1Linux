@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::{
     clock, download, free, py, record, Duration, File, Net, OpenOptions, Ordering, Path, PathBuf,
-    Raise, Read, Response, Result, Root, Sha256, Value, VecDeque, CANCELLED, CHANNEL,
+    Raise, Read, Response, Result, Root, Sha256, Value, VecDeque, CANCELLED, CHANNEL, CLOCK_WAIT_S,
     NETWORK_WAIT_S, PROGRESS, RETRY_PAUSE,
 };
 use crate::commands::connectivity::published;
@@ -21,6 +21,36 @@ pub(super) struct Channel {
     pub(super) name: Option<String>,
     pub(super) manifest_url: ManifestUrl,
     pub(super) allowed_redirect_hosts: Vec<String>,
+    /// The shipped channel's signed release index, unless the owner names a manifest of their own.
+    pub(super) index: Option<ReleaseIndex>,
+}
+
+/// Where the channel's signed release index lies (`releases.json`, `releases.sig`) and where one
+/// release's files lie by its tag (`{tag}` in `release_url`, which ends in `manifest.json`).
+pub(super) struct ReleaseIndex {
+    pub(super) index_url: String,
+    pub(super) release_url: String,
+}
+
+impl ReleaseIndex {
+    /// The folder the index's files are fetched from.
+    pub(super) fn base(&self) -> std::result::Result<String, String> {
+        match self.index_url.strip_suffix("releases.json") {
+            Some(_) => download::base_url(&format!(
+                "{}manifest.json",
+                &self.index_url[..self.index_url.len() - "releases.json".len()]
+            )),
+            None => Err("HTTPS_release_index_URL_required".into()),
+        }
+    }
+
+    /// The folder of the release with this tag (a tag the core checked: letters, digits, `._-`).
+    pub(super) fn release(&self, tag: &str) -> std::result::Result<String, String> {
+        if !self.release_url.contains("{tag}") {
+            return Err("release_URL_without_tag".into());
+        }
+        download::base_url(&self.release_url.replace("{tag}", tag))
+    }
 }
 
 /// The channel's `manifest_url` as written.
@@ -42,11 +72,29 @@ struct ChannelFile {
     /// Only a list of names: anything else (an empty or non-string entry too) allows no redirect.
     #[serde(deserialize_with = "lenient::texts")]
     allowed_redirect_hosts: Option<Vec<String>>,
+    #[serde(deserialize_with = "lenient::present")]
+    index_url: Option<Value>,
+    #[serde(deserialize_with = "lenient::present")]
+    release_url: Option<Value>,
 }
 
 pub(super) fn channel(root: &Root) -> Channel {
     let shipped: ChannelFile = lenient::read(root.json_object(CHANNEL));
     let owner: ChannelFile = lenient::read(root.json_object("/data/updates/channel.json"));
+    // An owner's own manifest is read as before: the index names only the shipped channel's releases.
+    let index = match (
+        &owner.manifest_url,
+        &shipped.index_url,
+        &shipped.release_url,
+    ) {
+        (None, Some(Value::String(index_url)), Some(Value::String(release_url))) => {
+            Some(ReleaseIndex {
+                index_url: index_url.clone(),
+                release_url: release_url.clone(),
+            })
+        }
+        _ => None,
+    };
     let manifest_url = match owner.manifest_url.or(shipped.manifest_url) {
         None => ManifestUrl::Missing,
         Some(Value::String(url)) => ManifestUrl::Text(url),
@@ -62,6 +110,7 @@ pub(super) fn channel(root: &Root) -> Channel {
             .allowed_redirect_hosts
             .filter(|hosts| hosts.iter().all(|h| !h.is_empty()))
             .unwrap_or_default(),
+        index,
     }
 }
 
@@ -134,6 +183,11 @@ pub(super) trait Io {
     /// How long a check waits for Wi-Fi to be online.
     fn network_wait(&self) -> f64 {
         NETWORK_WAIT_S
+    }
+
+    /// How long a check on an Online network waits for the clock's first NTP answer.
+    fn clock_wait(&self) -> f64 {
+        CLOCK_WAIT_S
     }
 
     /// The pause before another manifest attempt.
@@ -322,6 +376,24 @@ pub(super) fn copy_stream(
     }
     stream.sync_all()?;
     Ok((count, digest.hexdigest()))
+}
+
+/// Whether the clock is ready for TLS (and entropy is), waiting for it while the network is Online:
+/// right after the join the first NTP answer is still on its way. Without a network no answer can
+/// come, so that fails at once.
+pub(super) fn wait_for_clock(root: &Root, io: &dyn Io) -> bool {
+    let ready = || {
+        let clock = io.time_status(root);
+        clock.tls_ready && clock.entropy_ready == Some(true)
+    };
+    let deadline = root.clock().monotonic() + io.clock_wait();
+    while !ready() {
+        if !published::read(root).online() || root.clock().monotonic() >= deadline {
+            return false;
+        }
+        root.clock().sleep(Duration::from_secs(1));
+    }
+    true
 }
 
 /// True once Wi-Fi is Online (DNS answered), waiting at most `seconds`.

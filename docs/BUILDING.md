@@ -201,17 +201,26 @@ installed-ARM checks, the release inventory, the first-install package and legal
 (≈30 s instead of ≈80 s one after another), signs the update with the release key, checks that no
 image contains MediaTek firmware and puts everything under `out/release-<label>/` (`summary.json`
 lists hashes, test count and the time of every step). The third-party package sources go into a
-reproducible archive named after its hash; `publish` uploads it and the Linux source archive only
-when no earlier release carries the identical file, and links that file otherwise. The base for
+reproducible archive named after its hash; `publish` uploads it, the toolchain and the Linux source
+archive with every release, so each release carries all of its sources. The base for
 the next update package is always the newest **published** release. `build` refuses to start
 while Y2Reborn's `crates/y2p-contract` (the record types the platform and Reborn share) is not the
 same files as Y2Linux's `platform/crates/y2p-contract`; change the crate in Y2Linux only and copy it
 with `sync-contract`.
 
-After every successful `build`, `out/` keeps only the workspace, the two newest release outputs
+After every successful `build` and `publish`, `out/` keeps only the workspace, the two newest release outputs
 (always including the newest published one) and the archives (`deep-sleep-final`, `rea`,
 `screenshots`); unused locked build environments in `.cache` go too. A build folder that the
 workspace still uses is never deleted. Preview with `release.py prune --dry-run`.
+
+After `publish`, GitHub keeps only the 10 newest releases (`release.py github-prune`; preview with
+`--dry-run`, run alone with `--yes`). Their git tags stay. A kept release from before 9.3.43 that still
+links a source archive of an older release gets that archive copied onto it, and its text pointed there,
+before the older release is deleted.
+
+Host builds stay small: the dev profile keeps only line tables (no debug info for dependencies), `bump`
+empties Y2Reborn's `target/debug` (a new version renames every crate's build output), and the gate empties
+a `target/debug` that has grown past `Y2_TARGET_LIMIT_GB` (default 20).
 
 ## Reference
 

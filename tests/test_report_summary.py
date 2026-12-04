@@ -63,6 +63,43 @@ class Summary(unittest.TestCase):
         self.assertIn('(no readable commands/platform_status.txt)', text)
         self.assertIn('switched unknown', text)
 
+    def test_bluetooth_stalls_are_counted_from_the_system_log(self):
+        log = '\n'.join([
+            'Nov 19 09:47:12 y2linux daemon.warn bluealsad[401]: Y2 stall: stream 1840 ms behind real time',
+            'Nov 19 09:47:30 y2linux daemon.info bluetoothd[393]: fd(19) ready',
+            'Nov 19 09:48:02 y2linux daemon.warn bluealsad[401]: Y2 stall: stream 620 ms behind real time'])
+        with tempfile.TemporaryDirectory() as directory:
+            text = summary.summarize(archive(directory, {
+                'report.json': json.dumps(REPORT), summary.SYSTEM_LOG: log}))
+            quiet = summary.summarize(archive(directory, {'report.json': json.dumps(REPORT)}))
+        self.assertIn('Bluetooth stalls in the system log: 2, longest 1840 ms', text)
+        self.assertNotIn('Bluetooth stalls', quiet)
+
+    def test_kernel_sleep_counts_uart_refusals_and_ack_latency(self):
+        spm = {'spm': 'mode=SPM_CPU_SHUTDOWN_INFRA_PDN broken=0 entries=20 resumes=0 aborts=20\n'
+                      'suspend_uart_busy=20 suspend_uart_recoveries=0 golden_entries=20\n'
+                      'uart_sleep_request=1 uart_sleep_ack=0 uart_sleep_attempts=900 uart_sleep_successes=880 '
+                      'uart_sleep_timeouts=20 uart_ack_us=40 uart_ack_us_max=310 uart_slow_acks=7 uart_pauses=1'}
+        with tempfile.TemporaryDirectory() as directory:
+            text = summary.summarize(archive(directory, {
+                'report.json': json.dumps(REPORT), summary.STATUS: json.dumps(spm)}))
+            quiet = summary.summarize(archive(directory, {'report.json': json.dumps(REPORT)}))
+        self.assertIn('kernel sleep: 0 of 20 suspends, 20 refused UART busy; idle UART ACK 880 of 900, '
+                      'slowest 310 us, 7 over 100 us, 1 pauses', text)
+        self.assertNotIn('kernel sleep', quiet)
+
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class EnergyLine(unittest.TestCase):
+    def test_states_by_time_with_the_gauge_figures(self):
+        text = json.dumps({'seconds': {'asleep': 72000, 'screen_on': 1800},
+                           'gauge_mah': {'asleep': 180.4}})
+        self.assertEqual(summary.energy(text),
+                         '  energy (gauge estimate): asleep 20.0 h 180 mAh, screen_on 0.5 h')
+
+    def test_no_record_no_line(self):
+        self.assertIsNone(summary.energy(None))
+        self.assertIsNone(summary.energy('{"seconds": {}}'))

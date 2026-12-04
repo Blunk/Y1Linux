@@ -131,6 +131,10 @@ BR2_PACKAGE_SQLITE=y
 
 # Japanese, Chinese and Korean text in Reborn (runtime glyph fallback).
 BR2_PACKAGE_Y2_FONT_NOTO_CJK=y
+# Emoji (with their sequences) and symbols in Reborn (Y2Reborn #213).
+BR2_PACKAGE_Y2_FONT_NOTO_EMOJI=y
+BR2_PACKAGE_Y2_FONT_NOTO_SYMBOLS=y
+BR2_PACKAGE_Y2_FONT_NOTO_SYMBOLS2=y
 
 # Shared platform diagnostics, bounded policy and maintenance tools; no pip.
 BR2_PACKAGE_LIBOPENSSL_BIN=y

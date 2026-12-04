@@ -157,9 +157,14 @@ int main(void){
   assert(s.power_before==0x15820 && s.power_request==0x15821);
   assert(s.r13_ack==(0x22|R13_UART_CLK_OFF_ACK));
  }
- assert(s.attempts==11 && s.successes==11 && !s.timeouts);
- r[SPM_POWER_ON_VAL1/4]=0x15820;ack_at=101;us=0;
- assert(y2_spm_uart_request(&io,&s)==-EBUSY && us==100 && s.timeouts==1 && !s.ack);
+ assert(s.attempts==11 && s.successes==11 && !s.timeouts && s.ack_us_max==100 && !s.slow_acks);
+ /* #169: stock waits 2.5 ms; an ACK after the old 100 us limit is taken and counted. */
+ r[SPM_POWER_ON_VAL1/4]=0x15820;ack_at=110;us=0;
+ assert(!y2_spm_uart_request(&io,&s) && s.ack && s.ack_us==110 && s.ack_us_max==110 && s.slow_acks==1);
+ r[SPM_POWER_ON_VAL1/4]=0x15820;ack_at=2500;us=0;
+ assert(!y2_spm_uart_request(&io,&s) && s.ack_us==2500 && s.slow_acks==2);
+ r[SPM_POWER_ON_VAL1/4]=0x15820;ack_at=2501;us=0;
+ assert(y2_spm_uart_request(&io,&s)==-EBUSY && us==2500 && s.timeouts==1 && !s.ack && s.ack_us_max==2500);
  assert(r[SPM_POWER_ON_VAL1/4]==0x15820 && s.power_after==0x15820);
  unsigned previous=request_writes;r[SPM_POWER_ON_VAL1/4]=0x15821;
  assert(y2_spm_uart_request(&io,&s)==-EBUSY && request_writes==previous); /* existing request belongs to another owner */
@@ -191,7 +196,7 @@ static void delay(unsigned n){us+=n;}
 int main(void){
  struct y2_spm_io io={0,rd,wr,delay};struct y2_spm_uart_sleep s={0};
  r[SPM_POWER_ON_VAL1/4]=0x15820;
- assert(y2_spm_idle_arm(&io,0x81000000,&s)==-EBUSY && !runs && us==100);
+ assert(y2_spm_idle_arm(&io,0x81000000,&s)==-EBUSY && !runs && us==2500);
  assert(s.timeouts==1 && !s.successes && r[SPM_POWER_ON_VAL1/4]==0x15820);
  ack=1;assert(!y2_spm_idle_arm(&io,0x81000000,&s) && runs==1 && s.successes==1);
  assert(!y2_spm_idle_restore(&io,0x81002000));

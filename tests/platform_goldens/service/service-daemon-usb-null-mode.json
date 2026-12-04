@@ -241,6 +241,18 @@
      "block_export": false,
      "boot_id": "boot-a",
      "cable": "not attached",
+     "changes": [
+      {
+       "at": "<volatile>",
+       "detail": "none to mtp, drive false",
+       "event": "setup"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "functionfs_mount_failed",
+       "event": "failed"
+      }
+     ],
      "error": null,
      "filesystem_owner": "linux",
      "functions": [],
@@ -249,6 +261,11 @@
      "refresh_generation": 0,
      "restarts": 1,
      "schema": "org.y2linux.usb-transfer/v1",
+     "sd_disk": {
+      "enabled": false,
+      "reason": null,
+      "state": "Off"
+     },
      "state": "Failed",
      "views": []
     },

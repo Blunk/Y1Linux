@@ -13,7 +13,7 @@ document links, rather than relocating or deleting proof. See the
 [shared knowledge rules](KNOWLEDGE_BASE.md)
 and the other repository's catalog for product-wide context.
 
-Indexed pages: **353**. Explicit scope notices: **228**.
+Indexed pages: **375**. Explicit scope notices: **228**.
 
 ## Entry
 
@@ -255,6 +255,7 @@ Indexed pages: **353**. Explicit scope notices: **228**.
 | [Hardware Final USB DMA observations](knowledge/usb-dma-observation.md) | Retained research / scoped evidence |
 | [Host-readable USB logging — minimal path and controller gate](knowledge/usb-logging.md) | Retained research / scoped evidence |
 | [Wi-Fi, Bluetooth and firmware evidence](knowledge/wifi-bluetooth.md) | Retained research / scoped evidence |
+| [Innioasis Y1 (MT6572) hardware evidence](knowledge/y1-hardware.md) | Retained research / scoped evidence; the single Y1 build and its map from the step builds |
 | [Y2 hardware evidence baseline](knowledge/y2-hardware.md) | Retained research / scoped evidence |
 | [Y2B-245 — Real screen result and sleep failure](knowledge/y2b245-hardware-result.md) | Retained research / scoped evidence |
 | [DEV-02 live platform qualification — 2026-09-10](knowledge/y2linux-dev02-live-qualification.md) | Retained research / scoped evidence |
@@ -358,7 +359,27 @@ Indexed pages: **353**. Explicit scope notices: **228**.
 | [Error reports plan](planning/ERROR-REPORTS-PLAN.md) | Opt-in error reports: content, scrubbing, triggers, Cloudflare Worker + R2 receiver |
 | [Error reports](ERROR-REPORTS.md) | User guide: save a report, send it, what is in it and what never is |
 | [Ideas that won't be built, and why](NOT-PLANNED.md) | User guide: requests declined so far with the reason and the issue, linked from the issue forms |
+| [Feature baseline until 1.0](FEATURE-BASELINE.md) | What the player does at Beta 9.3.48, what is frozen (16-bit 44.1 kHz sound path, platform, stored data), what waits until after 1.0; contributions are measured against it |
+| [Contributing](../CONTRIBUTING.md) | How to contribute: approved issue first, one change, at most 400 lines, the automatic pull request gate (`.github/workflows/pr-gate.yml`) |
 | [Y2Linux 1.0 Beta 8.40 report](validation/Y2-LINUX-1.0-BETA-8.40.md) | Beta 8.40 (Baseline 154): power off on a charger opens the charging screen (F46) |
+| [Y1 charging plan](planning/Y1-CHARGING-PLAN.md) | Read-only PMIC observation boot, then a first PC-port charging boot on the shared Y2 charger; Y1 vs Y2 stock values; staged admission |
+| [Y1 display plan](planning/Y1-DISPLAY-PLAN.md) | Fork MT6572 DRM data vs the Y2 MT6582 stack; offline stage, read-only display register dump, first DRM milestone adopting LK's panel |
+| [Y1 backlight plan](planning/Y1-BACKLIGHT-PLAN.md) | Brightness and screen-off on MT6323 ISINK0/1 with the shared Y2 driver, never above LK's duty; write policy; admission |
+| [Y1 root filesystem plan](planning/Y1-ROOTFS-PLAN.md) | The Y2's Buildroot userspace from the microSD: read-only image file first (RAM overlay), own ext4 partition later; kernel features; admission |
+| [Y1 system plan](planning/Y1-SYSTEM-PLAN.md) | The Y2's init and services on the Y1: per-service review, a Y1-safe set, milestone A (init, nothing written), later data, networking, power, player |
+| [Y1 network plan](planning/Y1-NETWORK-PLAN.md) | Milestone C: Ethernet over USB (g_cdc), IPv4 at the Y2's 10.42.0.1, key-only SSH with dropbear; admission |
+| [Y1 SMP plan](planning/Y1-SMP-PLAN.md) | The MT6572's second core: mainline's boot-ROM key path; LK already powers CPU1 (read on the device); admission |
+| [Y1 audio plan](planning/Y1-AUDIO-PLAN.md) | ALSA playback: MT6572 AFE (from the Y2's), a new MT6323 codec, the AW87559; stock sequences from the HAL; staged admission |
+| [Y1 power plan](planning/Y1-POWER-PLAN.md) | Milestone D: power-off, the Y2 power daemon with a Y1 battery profile, CPU scaling at fixed VPROC; stock facts; staged admission |
+| [Y1 Reborn plan](planning/Y1-REBORN-PLAN.md) | Milestone E: Y2Reborn on the Y1; source review, GPU (Lima on the Mali-400, MFG domain), first UI, sound, power off, screen timeout, sleep: all PASS |
+| [Y1 data plan](planning/Y1-DATA-PLAN.md) | Milestone B: Y2DATA on USRDATA through a guarded loop, created offline like the Y2's; staged admission |
+| [Y1 MTP plan](planning/Y1-MTP-PLAN.md) | Milestone B3: music over MTP with the Y2's umtprd, a configfs gadget built by PID1, one storage `/data/music`; admission |
+| [Y1 charge-mode plan](planning/Y1-CHARGE-MODE-PLAN.md) | Robust charging: a charge-only mode in PID1, the latched-fault fix, wall chargers, the full charge; admission |
+| [Y1 boot splash plan](planning/Y1-BOOT-SPLASH-PLAN.md) | The Y2's quiet boot on the Y1: loglevel 3, PID1 text on serial, reborn-splash before the services |
+| [Y1 Bluetooth plan](planning/Y1-BLUETOOTH-PLAN.md) | Bluetooth by adapting the Y2's connectivity driver: same core, Y1 register map and firmware, staged to hci0; admission |
+| [Y1 Wi-Fi plan](planning/Y1-WIFI-PLAN.md) | Wi-Fi on the Y1, shipped disabled and without firmware: evidence, firmware source options, stages W0–W6; admission |
+| [Y1 recovery plan](planning/Y1-RECOVERY-PLAN.md) | Over-the-air updates on the Y1: a recovery image in RECOVERY, LK's door (the RTC PDN1 flag), the guard by mode, Y1 geometry in the update core; stages R0–R6 (done) with their device runs; how a Y1 release is built, signed and published (§13) |
+| [Y1 OTA release notes draft](release/Y1LINUX-OTA-RELEASE-NOTES.md) | The listener-facing text for the first Y1Linux release with over-the-air updates (VERSION and SEQUENCE to fill in) |
 | [Plugins plan](planning/PLUGINS-PLAN.md) | One unified kind of plugin (WebAssembly only) for everything optional: extension points, the core after the move, security model, store, SDK, phases P0–P6 |
 | [Release notes format](RELEASE-NOTES-TEMPLATE.md) | How the GitHub release text is written for listeners, the `github-only` markers updaters leave out, and the template `release.py publish` checks |
 | [Coding standard](CODING-STANDARD.md) | How the platform and Reborn are written (functions, workers, dispatchers, records, errors, `unsafe`), what the gate and its code-quality ratchet enforce |
@@ -372,6 +393,28 @@ Indexed pages: **353**. Explicit scope notices: **228**.
 | [Y2Linux 1.0 Beta 9.3.28 report](validation/Y2-LINUX-1.0-BETA-9.3.28.md) | Beta 9.3.28 (Baseline 256): a fast Audiobooks list for big collections (Y2Reborn #27), films follow a seek during catch-up (Y2Reborn #129), films with few reference pictures play on the video chip |
 | [Y2Linux 1.0 Beta 9.3.29 report](validation/Y2-LINUX-1.0-BETA-9.3.29.md) | Beta 9.3.29 (Baseline 259): Buttons (Customize > Buttons): layouts for the menus, Now Playing and the dark, Reborn Default always back, nobody locked out; what was tested on the player |
 | [Y2Linux 1.0 Beta 9.3.30 report](validation/Y2-LINUX-1.0-BETA-9.3.30.md) | Beta 9.3.30 (Baseline 261): films in every skin (Y2Reborn #131), albums by Album Artist rules (Various Artists), Shuffle in folders, Zero:BLUE2 profile |
+| [Y2Linux 1.0 Beta 9.3.31 report](validation/Y2-LINUX-1.0-BETA-9.3.31.md) | Beta 9.3.31 (Baseline 262): the End of Song sleep timer follows the song you choose instead of pausing it (Y2Reborn #137) |
+| [Y2Linux 1.0 Beta 9.3.32 report](validation/Y2-LINUX-1.0-BETA-9.3.32.md) | Beta 9.3.32 (Baseline 263): newer memory chips (RPMB 4 MB, Y2Reborn #130), USB set up again after an unbind (#117), wheel click after a stop (#127), films in step on Bluetooth (Y2Reborn #133), Clear Playlist, no song twice in a playlist, album year, skin values |
+| [Y2Linux 1.0 Beta 9.3.33 report](validation/Y2-LINUX-1.0-BETA-9.3.33.md) | Beta 9.3.33 (Baseline 266): lyrics (Y2Reborn #126), Recently Added, Recently Played and Most Played (#109, #158), Play All and Shuffle All on Songs (#163), the cover after a restart (#150), a quiet start with one scan (#155, #156) |
+| [Y2Linux 1.0 Beta 9.3.34 report](validation/Y2-LINUX-1.0-BETA-9.3.34.md) | Beta 9.3.34 (Baseline 267): Bluetooth stalls written to the system log for error reports; the open Bluetooth issues reviewed and Bluetooth's hardware limit explained (wired headphones advised) |
+| [Y2Linux 1.0 Beta 9.3.35 report](validation/Y2-LINUX-1.0-BETA-9.3.35.md) | Beta 9.3.35 (Baseline 268): Reborn Light (Y2Linux #112), What's New on the player (#128), cover colours that match the cover (Y2Reborn #161), a book for audiobooks without a cover (#162) |
+| [Y2Linux 1.0 Beta 9.3.36 report](validation/Y2-LINUX-1.0-BETA-9.3.36.md) | Beta 9.3.36 (Baseline 269): fewer processor wakeups during playback with the screen off: speed re-decided every 25 ms, a calmer decoder wait, playback on one core while dark (Y2Reborn #176, jonasevcik) |
+| [Y2Linux 1.0 Beta 9.3.37 report](validation/Y2-LINUX-1.0-BETA-9.3.37.md) | Beta 9.3.37 (Baseline 272): fewer wakeups in dark playback on wired and Bluetooth: main loop twice a second, 1024-frame wired periods, whole decoder blocks, decoder woken on commands, one-period output wait (Y2Reborn #176 follow-up) |
+| [Y2Linux 1.0 Beta 9.3.38 report](validation/Y2-LINUX-1.0-BETA-9.3.38.md) | Beta 9.3.38 (Baseline 273): two new skins, Pixel Quest and Gilded Grove; Bluetooth switched off no longer leaves Play waiting for headphones (#136) |
+| [Y2Linux 1.0 Beta 9.3.39 report](validation/Y2-LINUX-1.0-BETA-9.3.39.md) | Beta 9.3.39 (Baseline 275): the cover and quality tag stay while seeking (Y2Reborn #151, PR #154 by jonasevcik; #150 restored cover survives Play); films in formats the player cannot show (HEVC, AV1, …) listed in Videos as unplayable, never among songs |
+| [Y2Linux 1.0 Beta 9.3.40 report](validation/Y2-LINUX-1.0-BETA-9.3.40.md) | Beta 9.3.40 (Baseline 283): power plan (maintenance wake backoff, calm-rate wave #197, Battery Saver), sleep timer End of Queue (#175), chapter buttons (#177), audiobook speed slider (PR #198), lyrics keep the screen on (#142), SD skin after restart (#143), skin labels (#196), Home Menu notes (#195), update check reasons (PR #179/#140), Alpine 3.24.4 build lock (#199) |
+| [Y2Linux 1.0 Beta 9.3.41 report](validation/Y2-LINUX-1.0-BETA-9.3.41.md) | Beta 9.3.41 (Baseline 288): wired headphone volume in the DAC chip + 16-bit dither (PR #207), Storage split by kind (PR #206), Home motion and Back to top (PR #182), eleven review fixes (PR #205), multi-artist Last.fm scrobbles (#149) |
+| [Y2Linux 1.0 Beta 9.3.42 report](validation/Y2-LINUX-1.0-BETA-9.3.42.md) | Beta 9.3.42 (Baseline 294): audiobook series by tag or folder and Hörspiele (#144, Y2Reborn #185); the SD card as a USB stick (experimental, SD only; Internal Storage stays MTP); USB network with the drive on at boot (EP4 FIFO) |
+| [Y2Linux 1.0 Beta 9.3.43 report](validation/Y2-LINUX-1.0-BETA-9.3.43.md) | Beta 9.3.43 (Baseline 295): a 128 MiB CMA area and compaction keep films on the video chip with a full page cache (#145), emoji and symbol fallback fonts (Y2Reborn #213), Cyrillic/Greek from skin fonts (Y2Reborn #221), Wi-Fi Share folder race (#152), sleep timer and USB change logs (Y2Reborn #208, #117) |
+| [Y2Linux 1.0 Beta 9.3.44 report](validation/Y2-LINUX-1.0-BETA-9.3.44.md) | Beta 9.3.44 (Baseline 296): signed release index (Update Now pins the shown release's tag, withdraw; PR #157, Y2Reborn #219), player name (Y2Reborn #217, PR #158/#220), equalizer per output (Y2Reborn #222/#224), gliding skin lists and Smooth Scrolling (Y2Reborn #114), skin engine turning/sprites/bar fills/conditions/icons (Y2Reborn #140 #141 #143 #164 #186), CI on every pull request |
+| [Y2Linux 1.0 Beta 9.3.45 report](validation/Y2-LINUX-1.0-BETA-9.3.45.md) | Beta 9.3.45 (Baseline 297): skin menus answer at once: the focused row's highlight and text land together, only the other rows glide (9.3.44 regression from Y2Reborn #114) |
+| [Y2Linux 1.0 Beta 9.3.46 report](validation/Y2-LINUX-1.0-BETA-9.3.46.md) | Beta 9.3.46 (Baseline 298): Settings v2: eight places (Display & Skin, Buttons & Wheel, Battery new; Customize gone), Bluetooth › Sound Quality, a line explaining every setting, hold Select for more and Restore Default, place › page titles |
+| [Y2Linux 1.0 Beta 9.3.47 report](validation/Y2-LINUX-1.0-BETA-9.3.47.md) | Beta 9.3.47 (Baseline 299): hold menus scroll apart from the list under them in skins (Y2Reborn #237), the critical low-battery banner leaves once dismissed (#238), Cyrillic and Greek in skin fonts and bold in Reborn's own fonts (#221) |
+| [Y2Linux 1.0 Beta 9.3.48 report](validation/Y2-LINUX-1.0-BETA-9.3.48.md) | Beta 9.3.48 (Baseline 300): review of the player's screens (Y2Reborn PR #240): playlist moves end with their page, Storage banner and scrolling actions, CJK lyrics no longer blank, Reborn Light leaves films alone, less work per frame |
+| [Y2Linux 1.0 Beta 9.3.49 report](validation/Y2-LINUX-1.0-BETA-9.3.49.md) | Beta 9.3.49 (Baseline 301): Shuffle All on artist pages (Y2Reborn #245), the queue place on Now Playing (#188), a large Install ID (Y2Linux #153), skin errors in full and picture sizes named (#161) |
+| [Y2Linux 1.0 Beta 9.3.51 report](validation/Y2-LINUX-1.0-BETA-9.3.51.md) | Beta 9.3.51 (Baseline 303): sleep on every start (UART ACK waits the stock 2.5 ms, Y2Linux #169), AAC stereo only for headphones that connect by themselves (PR #165), fast packet types on their links (PR #166), PIN pairing for older car radios (Y2Reborn #239, PR #167) |
+| [Y2Linux 1.0 Beta 9.3.52 report](validation/Y2-LINUX-1.0-BETA-9.3.52.md) | Beta 9.3.52 (Baseline 304): Bluetooth output routed again after a drop and reconnect in one pass or a switch that did not hold (Y2Reborn PR #200), logs of why a connected peer is not the output |
+| [Y2Linux 1.0 Beta 9.3.53 report](validation/Y2-LINUX-1.0-BETA-9.3.53.md) | Beta 9.3.53 (Baseline 305): the screen no longer comes on by itself during a sleep's battery check; only a real Power press wakes it (Power IRQ without a key down) |
 | [Y2Linux 1.0 Beta 9.3.25 report](validation/Y2-LINUX-1.0-BETA-9.3.25.md) | Beta 9.3.25 (Baseline 248): videos (own hardware decoder driver, H.264 and MPEG-4 on the video chip, Videos in Reborn; early version), genres split at "/" (Y2Reborn #124) |
 | [Y2Linux 1.0 Beta 9.3.24 report](validation/Y2-LINUX-1.0-BETA-9.3.24.md) | Beta 9.3.24 (Baseline 235): SBC XQ removed (Y2Reborn #123), battery level after charging while off (#113), encoder rate log in reports |
 | [Y2Linux 1.0 Beta 9.3.19 report](validation/Y2-LINUX-1.0-BETA-9.3.19.md) | Beta 9.3.19 (Baseline 228): the update message works again and is opt-in: Update Notifications on Software Update, off by default (Y2Reborn #97) |
@@ -411,6 +454,7 @@ Indexed pages: **353**. Explicit scope notices: **228**.
 | [Wi-Fi Share](WIFI-SHARE.md) | Copying music over Wi-Fi from a phone or computer through the player's own web page: how to use it, who can get in, limits |
 | [Buttons](BUTTONS.md) | Customize > Buttons: giving buttons, holds and wheel turns other commands in the menus, on Now Playing and with the screen off; layouts and why nobody gets locked out |
 | [Videos on the Y2](VIDEO.md) | Owner test builds: how to use it, what plays, what was checked on the player, what is not done |
+| [SD card as a USB drive](planning/SD-DISK-MODE-PLAN.md) | Settings → Storage → SD Card as a USB Stick: the SD card lent to a computer as a removable drive; owner decisions, how the lend works, device checks owed |
 | [Video playback plan](planning/VIDEO-PLAYBACK-PLAN.md) | Hardware video decoder driver, software VP8/VP9, Videos in Reborn: owner decisions, steps and gates |
 | [MT6582 hardware video decoder](knowledge/video-decoder.md) | What the stock firmware does: base, interrupt, power, and the H.264 register sequence |
 | [Bluetooth reimplementation plan](planning/BLUETOOTH-REIMPLEMENTATION-PLAN.md) | One radio daemon for Bluetooth and the shared core: evidence, design, phases, as built (Beta 9.3) |
