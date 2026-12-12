@@ -85,10 +85,10 @@ mtkclient waits for the player: connect the **switched-off** Y1 by USB (hold the
 
 ### Check the memory chip
 
-Y1s carry at least two eMMC chips. Every mtkclient command above prints the chip's sizes when it loads its DA
+Y1s carry at least two eMMC layouts (both chips call themselves H4G1d, so the name does not tell them apart). Every mtkclient command above prints the chip's sizes when it loads its DA
 (`mtk.py printgpt` stops with an error on the Y1 afterwards; the sizes are printed before that). Look for these lines:
 
-| Line | First chip | SK Hynix H4G1d |
+| Line | First layout | Second layout |
 | --- | --- | --- |
 | `m_emmc_boot1_size`, `m_emmc_boot2_size`, `m_emmc_rpmb_size` | `0x200000` each | `0x400000` each |
 | `m_emmc_gp_size[0]` … `[3]` | `0x0` | `0x0` |

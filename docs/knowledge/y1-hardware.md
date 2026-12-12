@@ -85,18 +85,23 @@ user-area address = scatter − (boot0 + boot1 + RPMB). Every Linux offset (the 
 
 | Chip | boot0/boot1/RPMB | GP | User area | Linux sector → card sector | Status |
 | --- | --- | --- | --- | --- | --- |
-| First (owner's player) | 2 MiB each (`BOOT_SIZE_MULT` 16, `RPMB_SIZE_MULT` 16) | none | `0xe7000000` | n | CONFIRMED |
-| SK Hynix H4G1d, CID `3447316490014a48c8a4a141040501a2`, fw `05…` (a Type A Y1 on stock 3.0.7, HW subcode `0x8a00`) | 4 MiB each (32/32) | not yet reported | `0xe9000000` | n − 12288 | DA report by an owner, 2026-12-12; not booted |
+| First: H4G1d, CID `3447316490014a48c644a005048602a3`, fw `86…` (owner's player, HW subcode `0x8b00`) | 2 MiB each (`BOOT_SIZE_MULT` 16, `RPMB_SIZE_MULT` 16) | none (DA, 2026-12-12) | `0xe7000000` | n | CONFIRMED |
+| Second: H4G1d, CID `3447316490014a48c8a4a141040501a2`, fw `05…` (a Type A Y1 on stock 3.0.7, HW subcode `0x8a00`) | 4 MiB each (32/32) | not yet reported | `0xe9000000` | n − 12288 | DA report by an owner, 2026-12-12; not booted |
 
 The second unit's partition table equals 3.0.2's except `FAT` (`0x1b1c0000`). That fits only the 12 MiB layout:
 stock leaves 21 MiB (`0x1500000`) after `FAT` in its logical space on both chips (first: `0xe7000000 + 0x600000 −
-0xe6100000`; Hynix: `0xe9000000 + 0xc00000 − 0xe8700000`).
+0xe6100000`; second: `0xe9000000 + 0xc00000 − 0xe8700000`).
 
-The kernel (`kernel/y1/emmc-guard.h`, overlays 0034 and 0053) reads the layout from EXT_CSD. On the Hynix chip it
+The kernel (`kernel/y1/emmc-guard.h`, overlays 0034 and 0053) reads the layout from EXT_CSD. On the second chip it
 takes 12288 sectors off each user-area read and write on the wire after the guard checked Linux's sector, and the
 disk stays 7569408 sectors on both chips, so nothing else changes. Linux's first 12288 sectors are not user area
 there: reads of them stay where they are, and no write window lies there. Any other layout, or GP partitions:
 no shift and no writes. The guard logs `y1 eMMC guard: BOOT_SIZE_MULT …` once the card is known.
+
+On the owner's player (first chip, 9.3.53 plus this change, 2026-12-12) the guard logs `BOOT_SIZE_MULT 16,
+RPMB_SIZE_MULT 16, 7569408 sectors: user-area addresses moved back by 0 sectors`; the disk is 7569408 sectors, root
+and Y2DATA mount, BOOTIMG and RECOVERY read back equal to the written images, a MISC rewrite passes and a BOOTIMG
+one is refused (CONFIRMED). The second chip is not booted yet.
 
 ## ADB evidence boot — 2026-11-04
 
