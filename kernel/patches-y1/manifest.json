@@ -508,7 +508,7 @@
     {
       "path": "drivers/mmc/host/y1-emmc-guard.h",
       "source": "kernel/y1/emmc-guard.h",
-      "sha256": "ddc63e2e3438655fa03d747601bac5cf4aefb985d0c8f4cd358d8ae0363dc642"
+      "sha256": "d31dc407157c92c412a405873fc7873b6cc473d88bb07015a09283bf46ae648f"
     },
     {
       "path": "drivers/bluetooth/conn.h",

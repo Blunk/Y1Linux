@@ -239,35 +239,35 @@ class Y1EmmcGuard(unittest.TestCase):
 
 class Y1EmmcLayout(unittest.TestCase):
     """The chip layout's shift (stock: user sector = scatter / 512 - boot0 - boot1 - RPMB) and the disk on both
-    known chips: the first (2 MiB each, user area 0xe7000000) and SK Hynix H4G1d (4 MiB each, 0xe9000000)."""
+    known chips: the first (2 MiB each, user area 0xe7000000) and the later batch (4 MiB each, 0xe9000000)."""
     setUpClass = classmethod(Y1EmmcGuard.setUpClass.__func__)
     tearDownClass = classmethod(Y1EmmcGuard.tearDownClass.__func__)
     write = Y1EmmcGuard.write
     allowed = Y1EmmcGuard.allowed
     FIRST = (16, 16, DISK)
-    HYNIX = (32, 32, 0xe9000000 // 512)
+    LATER = (32, 32, 0xe9000000 // 512)
 
     def shift(self, boot, rpmb, sectors, gp=0):
         return self.lib.shift(boot, rpmb, sectors, gp)
 
     def test_known_layouts(self):
         self.assertEqual(self.shift(*self.FIRST), 0)
-        self.assertEqual(self.shift(*self.HYNIX), 12288)
+        self.assertEqual(self.shift(*self.LATER), 12288)
         self.assertEqual(self.shift(16, 16, DISK * 2), 0)              # a larger user area of the first kind
         self.assertEqual(self.shift(32, 32, DISK), 12288)              # just large enough for the disk
 
     def test_other_layouts_get_no_shift(self):
         for boot, rpmb in ((16, 4), (32, 16), (16, 32), (32, 4), (8, 8), (0, 0), (64, 64)):
-            self.assertEqual(self.shift(boot, rpmb, self.HYNIX[2]), -1, (boot, rpmb))
+            self.assertEqual(self.shift(boot, rpmb, self.LATER[2]), -1, (boot, rpmb))
         self.assertEqual(self.shift(*self.FIRST, gp=1), -1)
-        self.assertEqual(self.shift(*self.HYNIX, gp=1), -1)
+        self.assertEqual(self.shift(*self.LATER, gp=1), -1)
         self.assertEqual(self.shift(16, 16, DISK - 1), -1)
         self.assertEqual(self.shift(32, 32, DISK - 1), -1)
         self.assertEqual(self.shift(32, 32, 0), -1)
 
     def test_every_partition_lands_on_stock_s_sector(self):
         """Linux's sector (the images', the windows') plus the shift is stock's user sector on each chip."""
-        for boot, rpmb, sectors in (self.FIRST, self.HYNIX):
+        for boot, rpmb, sectors in (self.FIRST, self.LATER):
             hardware = 256 * (2 * boot + rpmb)                          # boot0 + boot1 + RPMB in sectors
             shift = self.shift(boot, rpmb, sectors)
             for name, address, size in SCATTER:
@@ -281,7 +281,7 @@ class Y1EmmcLayout(unittest.TestCase):
 
     def test_reported_hynix_table_has_stock_s_tail(self):
         """Stock leaves 21 MiB after FAT in its logical space (user area + boot0 + boot1 + RPMB) on the first
-        chip; the Hynix unit's FAT length (0x1b1c0000, read by mtkclient) leaves the same only with 12 MiB."""
+        chip; the later unit's FAT length (0x1b1c0000, read by mtkclient) leaves the same only with 12 MiB."""
         first_tail = DISK * 512 + 0x600000 - (0xcd540000 + 0x18bc0000)
         hynix_tail = 0xe9000000 + 0xc00000 - (0xcd540000 + 0x1b1c0000)
         self.assertEqual(first_tail, 0x1500000)
@@ -298,7 +298,7 @@ class Y1EmmcLayout(unittest.TestCase):
             self.assertEqual(self.lib.wire(opcode, START, 0, 12288), START - 12288)
             self.assertEqual(self.lib.wire(opcode, START, 0, 0), START)
             self.assertEqual(self.lib.wire(opcode, 12288, 0, 12288), 0)
-            for low in (0, 1, 12287):                                   # boot1/RPMB on the Hynix chip: left
+            for low in (0, 1, 12287):                                   # boot1/RPMB on the later chip: left
                 self.assertEqual(self.lib.wire(opcode, low, 0, 12288), low)
             for partition in (1, 2, 3):                                 # boot0, boot1, RPMB
                 self.assertEqual(self.lib.wire(opcode, 5, partition, 12288), 5)

@@ -19,7 +19,7 @@
  * and RPMB before the user area, so a partition's user-area sector = scatter / 512 - (boot0 + boot1 + RPMB). Linux
  * reaches every partition by offset (no partition table), and those offsets, the device tree's windows and the
  * images' own are all the first chip's: boot0, boot1 and RPMB 2 MiB each, so Linux sector = scatter / 512 - 12288.
- * A later batch (SK Hynix H4G1d, user area 0xe9000000) has 4 MiB each, 12 MiB, and the same scatter, so its user
+ * A later batch (also named H4G1d, firmware 0x05 instead of 0x86, user area 0xe9000000) has 4 MiB each, 12 MiB, and the same scatter, so its user
  * area starts 6 MiB further into stock's space: on it the host takes 12288 sectors off every user-area read and
  * write on the wire (after the guard checked the request), so mmcblk0 is the same disk on both chips, the first
  * chip's 7569408 sectors. Linux's first 12288 sectors are boot1 and RPMB there, not user area: reads of them stay
@@ -41,7 +41,7 @@ static inline int y1_emmc_layout_shift(unsigned boot_mult, unsigned rpmb_mult, u
 		return -1;
 	if (boot_mult == 16 && rpmb_mult == 16)		/* 2 MiB each: the first chip */
 		shift = 0;
-	else if (boot_mult == 32 && rpmb_mult == 32)	/* 4 MiB each: SK Hynix H4G1d */
+	else if (boot_mult == 32 && rpmb_mult == 32)	/* 4 MiB each: the later batch */
 		shift = 256U * (2U * boot_mult + rpmb_mult) - Y1_EMMC_FIRST_OFFSET;
 	else
 		return -1;
