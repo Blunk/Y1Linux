@@ -83,6 +83,23 @@ sha256sum *.bin *.img > SHA256SUMS
 
 mtkclient waits for the player: connect the **switched-off** Y1 by USB (hold the centre button to switch it off).
 
+### Check the memory chip
+
+Y1s carry at least two eMMC chips. Every mtkclient command above prints the chip's sizes when it loads its DA
+(`mtk.py printgpt` stops with an error on the Y1 afterwards; the sizes are printed before that). Look for these lines:
+
+| Line | First chip | SK Hynix H4G1d |
+| --- | --- | --- |
+| `m_emmc_boot1_size`, `m_emmc_boot2_size`, `m_emmc_rpmb_size` | `0x200000` each | `0x400000` each |
+| `m_emmc_gp_size[0]` … `[3]` | `0x0` | `0x0` |
+| `m_emmc_ua_size` | `0xe7000000` | `0xe9000000` |
+
+Y1Linux knows these two layouts: the partitions lie 6 MiB further back on the second chip, and the kernel moves
+every address by that much ([y1-hardware.md](knowledge/y1-hardware.md#memory-chips)). Images up to
+1.0.0-beta.9.3.53 know only the first chip: do not write them to the second. **With other boot or RPMB sizes, or
+any GP size not zero, do not install**: the kernel writes nothing to an unknown chip, so the player would not work.
+Report the lines instead.
+
 ## Build the images
 
 From the repository root on the `y1` branch:

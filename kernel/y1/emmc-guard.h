@@ -14,6 +14,56 @@
 
 #define Y1_EMMC_WINDOWS 4				/* the most windows a list may hold */
 
+/*
+ * The chip layout. Stock (MediaTek's msdc_get_offset) addresses the eMMC in a logical space that puts boot0, boot1
+ * and RPMB before the user area, so a partition's user-area sector = scatter / 512 - (boot0 + boot1 + RPMB). Linux
+ * reaches every partition by offset (no partition table), and those offsets, the device tree's windows and the
+ * images' own are all the first chip's: boot0, boot1 and RPMB 2 MiB each, so Linux sector = scatter / 512 - 12288.
+ * A later batch (SK Hynix H4G1d, user area 0xe9000000) has 4 MiB each, 12 MiB, and the same scatter, so its user
+ * area starts 6 MiB further into stock's space: on it the host takes 12288 sectors off every user-area read and
+ * write on the wire (after the guard checked the request), so mmcblk0 is the same disk on both chips, the first
+ * chip's 7569408 sectors. Linux's first 12288 sectors are boot1 and RPMB there, not user area: reads of them stay
+ * where they are (a refused read would reset the card from the block layer's recovery; nothing is stored there),
+ * and no window lies there. Only these two layouts are known; any other (or GP partitions) gets no shift and no
+ * writes.
+ */
+#define Y1_EMMC_DISK_SECTORS 7569408U			/* the first chip's user area, 0xe7000000 bytes */
+#define Y1_EMMC_FIRST_OFFSET 12288U			/* its boot0 + boot1 + RPMB: Linux's sector 0, 6 MiB */
+
+/* User-area sectors between Linux's sector n and the card's (n - shift) for this EXT_CSD (BOOT_SIZE_MULT [226] and
+ * RPMB_SIZE_MULT [168], in 128 KiB, SEC_COUNT [212..215], gp: any general purpose partition), or -1 when the layout
+ * is not one of the known two or its user area cannot hold the disk. */
+static inline int y1_emmc_layout_shift(unsigned boot_mult, unsigned rpmb_mult, unsigned sectors, int gp)
+{
+	unsigned shift;
+
+	if (gp)
+		return -1;
+	if (boot_mult == 16 && rpmb_mult == 16)		/* 2 MiB each: the first chip */
+		shift = 0;
+	else if (boot_mult == 32 && rpmb_mult == 32)	/* 4 MiB each: SK Hynix H4G1d */
+		shift = 256U * (2U * boot_mult + rpmb_mult) - Y1_EMMC_FIRST_OFFSET;
+	else
+		return -1;
+	if (sectors < Y1_EMMC_DISK_SECTORS)
+		return -1;
+	return (int)shift;
+}
+
+/* The argument on the wire: block reads and writes of the user area moved back by the shift, those below it (no
+ * user area on that chip, reads only) left; nothing else (CMD23's count, CMD6, CMD13, ...) is an address. */
+static inline unsigned y1_emmc_wire_arg(unsigned opcode, unsigned arg, unsigned partition, unsigned shift)
+{
+	if (partition)
+		return arg;
+	switch (opcode) {
+	case 17: case 18: case 24: case 25:
+		return arg >= shift ? arg - shift : arg;
+	default:
+		return arg;
+	}
+}
+
 struct y1_emmc_request {
 	unsigned opcode, arg;
 	unsigned write, blocks, blksz;			/* data phase: write 1 = to the card */

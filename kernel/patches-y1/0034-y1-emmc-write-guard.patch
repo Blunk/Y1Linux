@@ -9,7 +9,7 @@
  
  #define MAX_BD_NUM          1024
  #define MSDC_NR_CLOCKS      3
-@@ -517,6 +519,13 @@
+@@ -517,6 +519,15 @@
  	bool internal_cd;	/* Use internal card-detect logic */
  	bool cqhci;		/* support eMMC hw cmdq */
  	bool hsq_en;		/* Host Software Queue is enabled */
@@ -20,10 +20,12 @@
 +	unsigned int y1_windows[Y1_EMMC_WINDOWS][2];
 +	u8 y1_partition;
 +	u32 y1_refused;
++	unsigned int y1_shift;		/* extra user-area sectors on the wire for this chip */
++	int y1_layout;			/* the shift last logged; -2 before the first */
  	struct msdc_save_para save_para; /* used when gate HCLK */
  	struct msdc_tune_para def_tune_para; /* default tune setting */
  	struct msdc_tune_para saved_tune_para; /* tune result of CMD21/CMD19 */
-@@ -1283,11 +1292,76 @@
+@@ -1283,12 +1294,106 @@
  			 __func__, cmd->opcode, cmd->arg, host->error);
  }
  
@@ -33,6 +35,20 @@
 +	if (cmd->opcode != 6 || ((cmd->arg >> 16) & 0xff) != 179)
 +		return -1;
 +	return (cmd->arg >> 8) & 7;
++}
++
++/* The chip layout's shift (y1-emmc-guard.h), -1 before the card is known or for an unknown layout. */
++static int y1_card_shift(const struct mmc_card *card)
++{
++	int gp = 0;
++	unsigned int i;
++
++	if (!card || !mmc_card_mmc(card) || !mmc_card_blockaddr(card))
++		return -1;
++	for (i = 0; i < card->nr_parts; i++)
++		gp |= !!(card->part[i].area_type & MMC_BLK_DATA_AREA_GP);
++	return y1_emmc_layout_shift(card->ext_csd.raw_boot_mult, card->ext_csd.raw_rpmb_size_mult,
++				    card->ext_csd.sectors, gp);
 +}
 +
 +/* 1 when the guard lets the request reach the card. A switch away from the user area counts at once;
@@ -51,8 +67,22 @@
 +		.blockaddr = card && mmc_card_blockaddr(card),
 +		.window_count = host->y1_window_count,
 +	};
-+	int partition;
++	int partition, shift = y1_card_shift(card);
 +
++	/* The windows are Linux's sectors; on an unknown chip layout nothing is written. */
++	if (shift < 0)
++		r.window_count = 0;
++	if (shift != host->y1_layout && card) {
++		host->y1_layout = shift;
++		if (shift < 0)
++			dev_err(host->dev, "y1 eMMC guard: unknown layout (BOOT_SIZE_MULT %u, RPMB_SIZE_MULT %u, %u sectors), no eMMC writes\n",
++				card->ext_csd.raw_boot_mult, card->ext_csd.raw_rpmb_size_mult, card->ext_csd.sectors);
++		else
++			dev_info(host->dev, "y1 eMMC guard: BOOT_SIZE_MULT %u, RPMB_SIZE_MULT %u, %u sectors: user-area addresses moved back by %u sectors\n",
++				 card->ext_csd.raw_boot_mult, card->ext_csd.raw_rpmb_size_mult, card->ext_csd.sectors,
++				 shift);
++	}
++	host->y1_shift = shift < 0 ? 0 : shift;
 +	memcpy(r.windows, host->y1_windows, sizeof(r.windows));
 +	if (!y1_emmc_request_allowed(&r)) {
 +		host->y1_refused++;
@@ -74,6 +104,7 @@
 +	unsigned int i;
 +
 +	host->y1_guard = true;
++	host->y1_layout = -2;
 +	if (count <= 0 || count > ARRAY_SIZE(cells) ||
 +	    of_property_read_u32_array(pdev->dev.of_node, "innioasis,emmc-write-window", cells, count) ||
 +	    !y1_emmc_windows_valid(cells, count)) {
@@ -94,27 +125,39 @@
  	struct mmc_host *mmc = mmc_from_priv(host);
  	unsigned long flags;
  	bool hsq_req_done;
-+
+ 
 +	if (host->y1_guard && !mrq->cmd->error && y1_partition_switch(mrq->cmd) >= 0)
 +		host->y1_partition = y1_partition_switch(mrq->cmd);
- 
++
  	/*
  	 * No need check the return value of cancel_delayed_work, as only ONE
-@@ -1484,6 +1558,13 @@
- static void msdc_ops_request(struct mmc_host *mmc, struct mmc_request *mrq)
+ 	 * path will go here!
+@@ -1461,7 +1566,9 @@
+ 	sdr_set_bits(host->base + MSDC_INTEN, cmd_ints_mask);
+ 	spin_unlock_irqrestore(&host->lock, flags);
+ 
+-	writel(cmd->arg, host->base + SDC_ARG);
++	/* The guard checked Linux's sector; the card gets it moved back by the chip layout's shift. */
++	writel(host->y1_guard ? y1_emmc_wire_arg(cmd->opcode, cmd->arg, host->y1_partition, host->y1_shift) :
++	       cmd->arg, host->base + SDC_ARG);
+ 	writel(rawcmd, host->base + SDC_CMD);
+ }
+ 
+@@ -1485,6 +1592,13 @@
  {
  	struct msdc_host *host = mmc_priv(mmc);
-+
+ 
 +	if (host->y1_guard && !y1_guard_request(host, mrq)) {
 +		mrq->cmd->error = -EPERM;
 +		if (!(host->hsq_en && mmc_hsq_finalize_request(mmc, mrq)))
 +			mmc_request_done(mmc, mrq);
 +		return;
 +	}
- 
++
  	host->error = 0;
  	WARN_ON(!host->hsq_en && host->mrq);
-@@ -2983,6 +3064,8 @@
+ 	host->mrq = mrq;
+@@ -2983,6 +3097,8 @@
  		return PTR_ERR(host->base);
  
  	host->dev_comp = of_device_get_match_data(&pdev->dev);
