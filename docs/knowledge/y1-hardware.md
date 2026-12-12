@@ -77,6 +77,27 @@ Manifest and images: `evidence-private/2026-11-04-y1-backup/` (not published).
 | eMMC BOOT1/BOOT2: both `--parttype` reads returned dump 0–2 MiB (the partition switch is unchecked). **Corrected:** BOOT0 and BOOT1 are *in* the user-area dump (0–2 MiB and 2–4 MiB) | ACQUIRED, confirmed by Linux digests |
 | Any restore; an independent second copy | NOT PROVEN / owed |
 
+## Memory chips
+
+Stock (MediaTek's `msdc_get_offset`) puts boot0, boot1 and RPMB before the user area in its logical space:
+user-area address = scatter − (boot0 + boot1 + RPMB). Every Linux offset (the images', the guard's windows,
+`y1-root.h`, `S03y1-data`, `S45y1-mtp`, `tools/update/core.c`) is the first chip's: scatter − `0x600000`.
+
+| Chip | boot0/boot1/RPMB | GP | User area | Linux sector → card sector | Status |
+| --- | --- | --- | --- | --- | --- |
+| First (owner's player) | 2 MiB each (`BOOT_SIZE_MULT` 16, `RPMB_SIZE_MULT` 16) | none | `0xe7000000` | n | CONFIRMED |
+| SK Hynix H4G1d, CID `3447316490014a48c8a4a141040501a2`, fw `05…` (a Type A Y1 on stock 3.0.7, HW subcode `0x8a00`) | 4 MiB each (32/32) | not yet reported | `0xe9000000` | n − 12288 | DA report by an owner, 2026-12-12; not booted |
+
+The second unit's partition table equals 3.0.2's except `FAT` (`0x1b1c0000`). That fits only the 12 MiB layout:
+stock leaves 21 MiB (`0x1500000`) after `FAT` in its logical space on both chips (first: `0xe7000000 + 0x600000 −
+0xe6100000`; Hynix: `0xe9000000 + 0xc00000 − 0xe8700000`).
+
+The kernel (`kernel/y1/emmc-guard.h`, overlays 0034 and 0053) reads the layout from EXT_CSD. On the Hynix chip it
+takes 12288 sectors off each user-area read and write on the wire after the guard checked Linux's sector, and the
+disk stays 7569408 sectors on both chips, so nothing else changes. Linux's first 12288 sectors are not user area
+there: reads of them stay where they are, and no write window lies there. Any other layout, or GP partitions:
+no shift and no writes. The guard logs `y1 eMMC guard: BOOT_SIZE_MULT …` once the card is known.
+
 ## ADB evidence boot — 2026-11-04
 
 With the owner's go-ahead, BOOTIMG on the player was replaced by an evidence image: the player's own boot

@@ -1,0 +1,34 @@
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -42,6 +42,9 @@
+ #include <linux/idr.h>
+ #include <linux/debugfs.h>
+ #include <linux/rpmb.h>
++#include <linux/of.h>
++
++#include "../host/y1-emmc-guard.h"
+ 
+ #include <linux/mmc/ioctl.h>
+ #include <linux/mmc/card.h>
+@@ -2684,6 +2687,21 @@
+ 			<< (card->csd.read_blkbits - 9);
+ 	}
+ 
++	/* Innioasis Y1 (y1-emmc-guard.h): on a known chip layout the disk is the first chip's user area, whose
++	 * offsets the host moves back by the layout's shift; on any other it stays as it is and the guard writes nothing.
++	 * The boot and RPMB partitions are not changed. */
++	if (of_property_present(mmc_dev(card->host)->of_node, "innioasis,emmc-write-window") &&
++	    mmc_card_mmc(card) && mmc_card_blockaddr(card)) {
++		unsigned int i;
++		int gp = 0;
++
++		for (i = 0; i < card->nr_parts; i++)
++			gp |= !!(card->part[i].area_type & MMC_BLK_DATA_AREA_GP);
++		if (y1_emmc_layout_shift(card->ext_csd.raw_boot_mult, card->ext_csd.raw_rpmb_size_mult,
++					 card->ext_csd.sectors, gp) >= 0)
++			size = Y1_EMMC_DISK_SECTORS;
++	}
++
+ 	return mmc_blk_alloc_req(card, &card->dev, size, false, NULL,
+ 					MMC_BLK_DATA_AREA_MAIN, 0);
+ }
