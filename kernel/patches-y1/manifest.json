@@ -1,5 +1,5 @@
 {
-  "purpose": "Innioasis Y1 (MT6572) overlays on Linux 6.18.56; none of the Y2 set, except the PM-core and MT6323 sleep overlays taken over for D7b (0048-0052, docs/planning/Y1-POWER-PLAN.md \u00a718). MT6572 drivers backported from mt6572-mainline/linux 8d427adfb611bcdf4326efc69f44a23c14871b20 (based on Linux 7.0-rc7); docs/planning/Y1-SECOND-BOOT-PLAN.md, Y1-THIRD-BOOT-PLAN.md, Y1-CHARGING-PLAN.md, Y1-DISPLAY-PLAN.md, Y1-BACKLIGHT-PLAN.md, Y1-AUDIO-PLAN.md, Y1-POWER-PLAN.md (the Y2's power-off patch 0027, first as 0030), Y1-RECOVERY-PLAN.md (0041: 0027 plus the RTC PDN1 recovery flag, sysfs recovery_flag and pdn1, replacing 0030), Y1-REBORN-PLAN.md (0031: the MT6572 GPU power domain; 0032: the Y2's Lima patch 0038, unchanged; 0033: an optional label names the PMIC key device; an optional hold reports KEY_POWER on a second device, and with a backlight phandle a press while its bl_power is off is a KEY_POWER tap; with the sysfs tap_power_ms a press released between it and the hold is a KEY_POWER tap), Y1-DATA-PLAN.md (0034: the eMMC write guard; Y1-RECOVERY-PLAN.md R2: a list of write windows per image), Y1-MTP-PLAN.md (0035: the Y2's musb_ep_start, a freshly queued request is served from the FIFO). Y1-BLUETOOTH-PLAN.md (0036/0037: the MT6572 connectivity owner, built but without a DT node; the Y2's btif.c, stp.c, hci.c, firmware.c and protocol.h shared unchanged). Y1-POWER-PLAN.md D3 (0042: an MT6572 entry in mediatek-cpufreq with the 1.15 V of every admitted rate; the voltage is a fixed regulator, so only the CPU mux and ARMPLL change). Y1-POWER-PLAN.md D4 (0043: stock's GPT6 free-run start for the arch counter on the MT6572, checked against GPT6 over 1 ms; the arch timer node is disabled when the counter does not follow). D5 (0044: CPU1 hotplug with stock's FC1 power-off and the boot ROM's BOOT_SLV_CFG/ADDR re-entry, bounded polls). D6a (0045/0046: CONFIG_INNIOASIS_Y1_IDLE, the Y2's core-parking coordinator with Y1 inputs, kernel/y1/system-idle.c; the Y1 AFE's stream lease). D6b (CONFIG_INNIOASIS_Y1_DEEP_IDLE, kernel/y1/deep-idle.c: stock's PWRAP DVFS slot table, read back, and one slot-1 request at 1.15 V). D6 blocker B4 (0047: with innioasis,vbus-supply-name the MUSB glue follows that charger supply: without VBUS the PHY is powered off, which 0015 now makes end the forced session, and the glue's runtime PM gates the USB clocks once MUSB suspends). D6 blocker B5 (0019: clocks after OVL's own in its node are the display path's driverless blocks, SMI common, LARB0 and BLS, enabled and disabled with OVL).",
+  "purpose": "Innioasis Y1 (MT6572) overlays on Linux 6.18.56; none of the Y2 set, except the PM-core and MT6323 sleep overlays taken over for D7b (0048-0052, docs/planning/Y1-POWER-PLAN.md \u00a718). MT6572 drivers backported from mt6572-mainline/linux 8d427adfb611bcdf4326efc69f44a23c14871b20 (based on Linux 7.0-rc7); docs/planning/Y1-SECOND-BOOT-PLAN.md, Y1-THIRD-BOOT-PLAN.md, Y1-CHARGING-PLAN.md, Y1-DISPLAY-PLAN.md, Y1-BACKLIGHT-PLAN.md, Y1-AUDIO-PLAN.md, Y1-POWER-PLAN.md (the Y2's power-off patch 0027, first as 0030), Y1-RECOVERY-PLAN.md (0041: 0027 plus the RTC PDN1 recovery flag, sysfs recovery_flag and pdn1, replacing 0030), Y1-REBORN-PLAN.md (0031: the MT6572 GPU power domain; 0032: the Y2's Lima patch 0038, unchanged; 0033: an optional label names the PMIC key device; an optional hold reports KEY_POWER on a second device, and with a backlight phandle a press while its bl_power is off is a KEY_POWER tap; with the sysfs tap_power_ms a press released between it and the hold is a KEY_POWER tap), Y1-DATA-PLAN.md (0034: the eMMC write guard; Y1-RECOVERY-PLAN.md R2: a list of write windows per image; the chip layout's shift on the wire for the 4 MiB boot/RPMB eMMC, with 0053 keeping the disk at the first chip's 7569408 sectors), Y1-MTP-PLAN.md (0035: the Y2's musb_ep_start, a freshly queued request is served from the FIFO). Y1-BLUETOOTH-PLAN.md (0036/0037: the MT6572 connectivity owner, built but without a DT node; the Y2's btif.c, stp.c, hci.c, firmware.c and protocol.h shared unchanged). Y1-POWER-PLAN.md D3 (0042: an MT6572 entry in mediatek-cpufreq with the 1.15 V of every admitted rate; the voltage is a fixed regulator, so only the CPU mux and ARMPLL change). Y1-POWER-PLAN.md D4 (0043: stock's GPT6 free-run start for the arch counter on the MT6572, checked against GPT6 over 1 ms; the arch timer node is disabled when the counter does not follow). D5 (0044: CPU1 hotplug with stock's FC1 power-off and the boot ROM's BOOT_SLV_CFG/ADDR re-entry, bounded polls). D6a (0045/0046: CONFIG_INNIOASIS_Y1_IDLE, the Y2's core-parking coordinator with Y1 inputs, kernel/y1/system-idle.c; the Y1 AFE's stream lease). D6b (CONFIG_INNIOASIS_Y1_DEEP_IDLE, kernel/y1/deep-idle.c: stock's PWRAP DVFS slot table, read back, and one slot-1 request at 1.15 V). D6 blocker B4 (0047: with innioasis,vbus-supply-name the MUSB glue follows that charger supply: without VBUS the PHY is powered off, which 0015 now makes end the forced session, and the glue's runtime PM gates the USB clocks once MUSB suspends). D6 blocker B5 (0019: clocks after OVL's own in its node are the display path's driverless blocks, SMI common, LARB0 and BLS, enabled and disabled with OVL).",
   "overlays": [
     {
       "path": "drivers/clk/mediatek/Kconfig",
@@ -202,7 +202,7 @@
     {
       "path": "drivers/mmc/host/mtk-sd.c",
       "base_sha256": "8fd10e3a6f6d60e37216de79b2d7a8b8f766c7d7e5cdd5851cccfe375e2536d1",
-      "result_sha256": "f9a93bc7c8a720f402e5f3bd6d2c2a3a325e6a11d165a4687c8489aef7583417",
+      "result_sha256": "5d703884869e4f2c701df6a328669eca9f17ce9a3642cb159b77a79d63cfc5db",
       "patch": "0034-y1-emmc-write-guard.patch"
     },
     {
@@ -306,6 +306,12 @@
       "base_sha256": "f8eb032af1f0f295f5deb133ae7a8da43636e44e8bd32312b4293072656bcef8",
       "result_sha256": "13c8ff575567f4981a64d276016b75d834c65deb9e50fb129b7e934e0f5ecfbd",
       "patch": "0052-pm-sync-device-suspend.patch"
+    },
+    {
+      "path": "drivers/mmc/core/block.c",
+      "base_sha256": "a671a8347246591a2589e10f6f25ca5d638b30d27430bb3528d484831b44bd42",
+      "result_sha256": "7f107de4c8b676a967a0901c79f64b663895f2b4f1c03fa1a3f5307f0b367483",
+      "patch": "0053-y1-emmc-disk-size.patch"
     }
   ],
   "added": [
@@ -502,7 +508,7 @@
     {
       "path": "drivers/mmc/host/y1-emmc-guard.h",
       "source": "kernel/y1/emmc-guard.h",
-      "sha256": "2c2777427caaa881f224416cd066bb58852ef8d0b9960920d0813757c3f028ef"
+      "sha256": "ddc63e2e3438655fa03d747601bac5cf4aefb985d0c8f4cd358d8ae0363dc642"
     },
     {
       "path": "drivers/bluetooth/conn.h",
