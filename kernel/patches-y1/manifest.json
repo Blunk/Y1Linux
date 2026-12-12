@@ -632,7 +632,7 @@
     {
       "path": "drivers/soc/mediatek/workload.c",
       "source": "kernel/platform/workload.c",
-      "sha256": "b202098e09852d1794908025654a5e00bc6f9dad00e528b6a3b9cee5fee1a086"
+      "sha256": "49b643a296b203d79f96c5a243f930ab69d4f517515d9b61588d919806e6c3db"
     }
   ]
 }
