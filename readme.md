@@ -12,9 +12,11 @@ Working so far:
 - FM Radio if firmware is installed
 - Bluetooth if firmware is installed
 - Locks screen after ~2s center button press
-
-Not yet done
 - OTA firmware update
+  
+Known issues:
+- Bluetooth seems to report wrong info when deep idle is reached
+
 
 
 This has all been coded by Claude with a lot of bits and pieces grabbed from MediaTek repositories or reverse engineered from the stock android image
