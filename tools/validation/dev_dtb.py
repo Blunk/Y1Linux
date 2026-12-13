@@ -104,7 +104,13 @@ def check(data, initrd_size, production=True, recovery=False):
     require(nodes['/']['model']==strings('Innioasis Y2'),'DEV identity')
     expected={'/reserved-memory/loader@81800000':(0x81800000,0x02800000), '/reserved-memory/high-owned@bdf00000':(0xbdf00000,0x02100000),
               '/reserved-memory/ramoops@bde00000':(0xbde00000,0x00100000)}
-    require({p for p in nodes if p.startswith('/reserved-memory/')}==set(expected),'unreviewed reserved region')
+    # Y2Linux #145: the video decoder's CMA area, reusable (page cache while no film plays), 128 MiB inside
+    # lowmem above the initrd (the driver needs page_address(); CMA alone would pick highmem).
+    cma='/reserved-memory/linux,cma'
+    require({p for p in nodes if p.startswith('/reserved-memory/')}==set(expected)|{cma},'unreviewed reserved region')
+    require(dict(nodes[cma])=={'compatible':strings('shared-dma-pool'),'reusable':b'','size':cells(0x08000000),
+                               'alignment':cells(0x00400000),'alloc-ranges':cells(0x90000000,0x18000000),
+                               'linux,cma-default':b''},'video decoder CMA area in lowmem')
     for path,region in expected.items():
         props=dict(nodes[path])
         if path.endswith('/ramoops@bde00000'):

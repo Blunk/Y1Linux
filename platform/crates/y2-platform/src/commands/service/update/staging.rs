@@ -4,9 +4,10 @@
 use super::{
     atomic_json, channel, copy_stream, core, download, fs, installed_release, journal_state, json,
     lock, pathlib, private_directory, py, set_signal, shortened, signal_disposition, storage,
-    wait_online, Disposition, File, Handler, Io, Map, Net, OpenOptions, Ordering, Path, PathBuf,
-    Progress, Raise, Result, Root, Source, Value, BACKUPS, CANCELLED, CHECK_PROGRESS, FILES,
-    IN_PROGRESS, KEPT_LOGS, MANIFEST_ATTEMPTS, RESERVE,
+    wait_for_clock, wait_online, Disposition, File, Handler, Io, ManifestUrl, Map, Net,
+    OpenOptions, Ordering, Path, PathBuf, Progress, Raise, Result, Root, Source, Value, BACKUPS,
+    CANCELLED, CHECK_PROGRESS, FILES, INDEX_MISMATCH, IN_PROGRESS, KEPT_LOGS, MANIFEST_ATTEMPTS,
+    RELEASE_CHANGED, RELEASE_WITHDRAWN, RESERVE,
 };
 use std::ops::ControlFlow;
 use std::os::fd::AsFd;
@@ -239,10 +240,35 @@ pub(super) struct Staging<'a> {
     incoming: PathBuf,
     token: String,
     check_only: bool,
+    /// The sequence of the release the owner approved (Update Now): a download of another one stops
+    /// before any payload.
+    approved: Option<i64>,
     live: Option<Progress>,
     /// What download.json says once the manifest is checked; a cancel restores it (`null` before).
     summary: Option<Download>,
     previous: Option<Download>,
+}
+
+/// The release a check or download takes from the signed index: the tag its files come from and
+/// the exact manifest. `withdrawn_offer`: the release the page offered was withdrawn since.
+struct Target {
+    tag: String,
+    sequence: i64,
+    manifest_sha256: String,
+    withdrawn_offer: bool,
+}
+
+impl Target {
+    /// The index's `latest` as the core checked it.
+    fn read(latest: Option<&Value>) -> Option<Self> {
+        let latest = latest?;
+        Some(Self {
+            tag: latest.get("tag")?.as_str()?.to_owned(),
+            sequence: py::exact_int(latest.get("sequence"))?,
+            manifest_sha256: latest.get("manifest_sha256")?.as_str()?.to_owned(),
+            withdrawn_offer: false,
+        })
+    }
 }
 
 /// A core answer without the manifest's fields (only a broken core gives one).
@@ -342,6 +368,12 @@ impl Staging<'_> {
     ) -> Result<Value> {
         let cleaned = self.begin(file)?;
         let source = self.source(url, source)?;
+        // The shipped channel: the signed index names the release and its tag; everything after comes
+        // from that tag only.
+        let (source, target) = match self.pin(url, source)? {
+            ControlFlow::Break(up_to_date) => return Ok(up_to_date),
+            ControlFlow::Continue(pinned) => pinned,
+        };
         if let ControlFlow::Break(up_to_date) = self.fetch_manifest(&source)? {
             return Ok(up_to_date);
         }
@@ -349,13 +381,116 @@ impl Staging<'_> {
             ControlFlow::Break(up_to_date) => return Ok(up_to_date),
             ControlFlow::Continue(manifest) => manifest,
         };
-        self.summary = Some(manifest.offer());
+        let mut offer = manifest.offer();
+        if let Some(target) = &target {
+            let served = manifest
+                .answer
+                .get("_manifest_sha256")
+                .and_then(Value::as_str);
+            if served != Some(target.manifest_sha256.as_str())
+                || py::exact_int(Some(&manifest.sequence)) != Some(target.sequence)
+            {
+                remove_package(&self.incoming)?;
+                return Err(Raise::value(INDEX_MISMATCH));
+            }
+            offer.tag = Some(target.tag.clone());
+            offer.manifest_sha256 = Some(target.manifest_sha256.clone());
+        }
+        self.summary = Some(offer);
         if self.check_only {
             remove_package(&self.incoming)?;
             atomic_json(&self.record(), &self.summary, false)?;
             return Ok(Value::Object(manifest.answer));
         }
+        // The channel moved on since the page offered a release, or withdrew it: the owner sees the
+        // release on offer now (stage() writes the summary) and approves it again; nothing is
+        // downloaded.
+        if self
+            .approved
+            .is_some_and(|approved| py::exact_int(Some(&manifest.sequence)) != Some(approved))
+        {
+            remove_package(&self.incoming)?;
+            let withdrawn = target.is_some_and(|t| t.withdrawn_offer);
+            return Err(Raise::value(if withdrawn {
+                RELEASE_WITHDRAWN
+            } else {
+                RELEASE_CHANGED
+            }));
+        }
         self.download(file, &source, manifest, volume, cleaned)
+    }
+
+    /// The release to take from the shipped channel's signed index (none for an owner's manifest or
+    /// a local package): Update Now keeps the release the page showed (its tag and manifest from the
+    /// check), unless the index withdrew it since; a check, or a download nobody approved, takes the
+    /// release on offer. A channel whose newest release has no index yet is read as before.
+    fn pin(
+        &mut self,
+        url: Option<&str>,
+        source: Source,
+    ) -> Result<ControlFlow<Value, (Source, Option<Target>)>> {
+        let channel = channel(self.root);
+        let shipped =
+            matches!(&channel.manifest_url, ManifestUrl::Text(u) if Some(u.as_str()) == url);
+        let (Some(index), true, Source::Remote { hosts, .. }) = (&channel.index, shipped, &source)
+        else {
+            return Ok(ControlFlow::Continue((source, None)));
+        };
+        let hosts = hosts.clone();
+        let base = index.base().map_err(Raise::Value)?;
+        let listing = Source::Remote {
+            base,
+            hosts: hosts.clone(),
+        };
+        for (name, maximum) in [("releases.json", 16384), ("releases.sig", 64)] {
+            match self.fetch_file(&listing, name, maximum) {
+                Ok(()) => {}
+                // No index published yet (a release made before it): the channel's manifest.
+                Err(Raise::Net(Net::Http { code: 404, .. })) if name == "releases.json" => {
+                    return Ok(ControlFlow::Continue((source, None)));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let device = format!("/data/updates/{}", self.token);
+        let answer = core(self.root, "check-index", Some(&device), 15.0)?;
+        for name in ["releases.json", "releases.sig"] {
+            let path = self.incoming.join(name);
+            fs::remove_file(&path).map_err(|e| Raise::os(e, &path))?;
+        }
+        let latest = Target::read(answer.get("latest")).ok_or_else(malformed)?;
+        let withdrawn: Vec<i64> = match answer.get("withdrawn") {
+            Some(Value::Array(items)) => items
+                .iter()
+                .filter_map(|w| py::exact_int(w.get("sequence")))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let offered = self
+            .previous
+            .as_ref()
+            .filter(|d| d.state == "Checked" && d.up_to_date != Some(true))
+            .and_then(|d| {
+                Some(Target {
+                    tag: d.tag.clone()?,
+                    sequence: py::exact_int(d.sequence.as_ref())?,
+                    manifest_sha256: d.manifest_sha256.clone()?,
+                    withdrawn_offer: false,
+                })
+            });
+        let target = match (self.check_only, self.approved, offered) {
+            (false, Some(approved), _) if withdrawn.contains(&approved) => Target {
+                withdrawn_offer: true,
+                ..latest
+            },
+            (false, Some(approved), Some(offered)) if offered.sequence == approved => offered,
+            _ => latest,
+        };
+        let base = index.release(&target.tag).map_err(Raise::Value)?;
+        Ok(ControlFlow::Continue((
+            Source::Remote { base, hosts },
+            Some(target),
+        )))
     }
 
     /// download.json, what the Software Update page shows.
@@ -441,8 +576,7 @@ impl Staging<'_> {
             }
             return Ok(Source::Local(directory));
         };
-        let clock = io.time_status(root);
-        if !clock.tls_ready || clock.entropy_ready != Some(true) {
+        if !wait_for_clock(root, io) {
             return Err(Raise::value("clock_or_entropy_not_ready_for_TLS"));
         }
         if !wait_online(root, io.network_wait()) {
@@ -458,45 +592,53 @@ impl Staging<'_> {
     /// The manifest and its signature into the staging directory; a channel that publishes nothing
     /// yet (404 to a check) is up to date.
     fn fetch_manifest(&self, source: &Source) -> Result<ControlFlow<Value>> {
-        let (root, io) = (self.root, self.io);
-        let remote = matches!(source, Source::Remote { .. });
         for (name, maximum) in [("manifest.json", 16384), ("manifest.sig", 64)] {
-            for attempt in 1..=MANIFEST_ATTEMPTS {
-                let copied = source.get(io, name, false).and_then(|mut stream| {
-                    let exact = name.ends_with(".sig").then_some(64);
-                    copy_stream(
-                        io,
-                        &mut stream,
-                        &self.incoming.join(name),
-                        maximum,
-                        exact,
-                        30.0,
-                        false,
-                        |_| {},
-                    )
-                });
-                match copied {
-                    Ok(_) => break,
-                    Err(Raise::Net(Net::Http { code, .. }))
-                        if self.check_only && code == 404 && name == "manifest.json" =>
-                    {
-                        // Nothing published on the channel yet: nothing newer to install.
-                        return self.up_to_date(Some(false)).map(ControlFlow::Break);
-                    }
-                    Err(Raise::Net(Net::Url(_) | Net::Timeout))
-                        if remote && attempt != MANIFEST_ATTEMPTS =>
-                    {
-                        // A lookup or handshake that failed while Wi-Fi was still settling: try again
-                        // once it is online.
-                        let _ = fs::remove_file(self.incoming.join(name));
-                        std::thread::sleep(io.retry_pause());
-                        wait_online(root, 10.0);
-                    }
-                    Err(error) => return Err(error),
+            match self.fetch_file(source, name, maximum) {
+                Ok(()) => {}
+                Err(Raise::Net(Net::Http { code, .. }))
+                    if self.check_only && code == 404 && name == "manifest.json" =>
+                {
+                    // Nothing published on the channel yet: nothing newer to install.
+                    return self.up_to_date(Some(false)).map(ControlFlow::Break);
                 }
+                Err(error) => return Err(error),
             }
         }
         Ok(ControlFlow::Continue(()))
+    }
+
+    /// One small file of the release (a manifest, an index or their signatures) into the staging
+    /// directory; a lookup or handshake that failed while Wi-Fi was still settling is tried again.
+    fn fetch_file(&self, source: &Source, name: &str, maximum: i64) -> Result<()> {
+        let (root, io) = (self.root, self.io);
+        let remote = matches!(source, Source::Remote { .. });
+        for attempt in 1..=MANIFEST_ATTEMPTS {
+            let copied = source.get(io, name, false).and_then(|mut stream| {
+                let exact = name.ends_with(".sig").then_some(64);
+                copy_stream(
+                    io,
+                    &mut stream,
+                    &self.incoming.join(name),
+                    maximum,
+                    exact,
+                    30.0,
+                    false,
+                    |_| {},
+                )
+            });
+            match copied {
+                Ok(_) => return Ok(()),
+                Err(Raise::Net(Net::Url(_) | Net::Timeout))
+                    if remote && attempt != MANIFEST_ATTEMPTS =>
+                {
+                    let _ = fs::remove_file(self.incoming.join(name));
+                    std::thread::sleep(io.retry_pause());
+                    wait_online(root, 10.0);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Err(Raise::value("update_fetch_attempts"))
     }
 
     /// The core's verdict on the signed manifest; to a check, a release no newer than this one is
@@ -641,13 +783,14 @@ impl Staging<'_> {
 }
 
 /// Check the signed manifest, and unless `check_only` download the payloads and queue
-/// the package with the core.
+/// the package with the core; with `approved`, only the release of that sequence.
 pub(super) fn stage(
     root: &Root,
     io: &dyn Io,
     source: Option<&str>,
     url: Option<&str>,
     check_only: bool,
+    approved: Option<i64>,
 ) -> Result<Value> {
     let source = source.filter(|s| !s.is_empty());
     let url = url.filter(|u| !u.is_empty());
@@ -689,6 +832,7 @@ pub(super) fn stage(
         directory,
         token,
         check_only,
+        approved,
         live: None,
         summary: None,
         previous: None,
@@ -697,7 +841,13 @@ pub(super) fn stage(
     let download = staging.directory.join("download.json");
     let outcome = match result {
         Ok(value) => Ok(value),
-        Err(error) if error.cancelled() => {
+        // A cancel leaves the release offered as before; another release than the approved one is
+        // offered instead (the summary of the manifest just checked).
+        Err(error)
+            if error.cancelled()
+                || error.text() == RELEASE_CHANGED
+                || error.text() == RELEASE_WITHDRAWN =>
+        {
             let _ = remove_package(&staging.incoming);
             atomic_json(&download, &staging.summary, true)?;
             if let Some(live) = staging.live.as_mut() {

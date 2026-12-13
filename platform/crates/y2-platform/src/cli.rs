@@ -208,6 +208,7 @@ pub const COMMANDS: &[Command] = &[
     command("service-daemon", &[]),
     command("connectivity-daemon", &[]),
     command("usb-mode", &[positional("mode").choices(&["mtp", "developer"])]),
+    command("usb-sd-disk", &[positional("switch").choices(ON_OFF)]),
     command("codec-runtime", &[flag("--record")]),
     command("codec-settings", &[
         option("--sbc-quality").choices(&[crate::commands::codec::SBC_QUALITY]),
@@ -253,6 +254,8 @@ pub const COMMANDS: &[Command] = &[
         ]),
         option("--url").help("HTTPS manifest.json URL (default: the release channel)"),
         option("--package").help("owner-supplied local signed package directory"),
+        Arg::new("--sequence", Kind::One(Type::Int), false)
+            .help("stage only: download only the release with this sequence (the approved one)"),
     ]),
     command("time-bootstrap", &[]),
     command("time", &[]),

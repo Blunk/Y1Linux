@@ -4,7 +4,10 @@
     release.py bump --version 1.0.0-beta.3
     release.py build --label 52            # resumes out/build; --clean starts over
     release.py publish --label 52 --title "Y2Linux 1.0 Beta 3" --notes notes.md --yes
+    release.py bump --device y1 --version 1.0.0-beta.9.3.36   # the Y1 (tools/production/y1_release.py)
+    release.py build --device y1 --label y1-9.3.36
     release.py prune --dry-run
+    release.py github-prune --dry-run      # keep the 10 newest GitHub releases (publish does this itself)
     release.py sync-contract               # copy y2p-contract into Y2Reborn (then commit Y2Reborn)
 
 `build` never touches GitHub or a device. It resumes the one build workspace
@@ -17,9 +20,17 @@ absolute paths, symlinks and library search paths of its origin (Beta 2's
 build still used libraries of build 34). `build` also refuses to start while
 Y2Reborn's copy of the shared contract crate differs from Y2Linux's
 (platform/crates/y2p-contract; `sync-contract` copies it). `publish` tags and pushes
-both repositories and creates the GitHub release; it re-uploads the large
-third-party source archive and the Linux source only when they changed and
-links the identical files of the release that carries them otherwise.
+both repositories and creates the GitHub release with every file it needs,
+the source archives included, then keeps only the newest GitHub releases
+(github-prune). Until 9.3.42 a release linked source archives of the release
+that first carried them (baseline-120 held the kernel and toolchain sources of
+every later one); github-prune moves such an archive to a kept release before
+the release that carries it goes.
+
+On this branch the player is the Innioasis Y1 (--device y1, the default): the
+same steps make the Y1's release (y1_release.py), tagged y1linux-<version>
+and published to Blunk/Y1Linux as the latest release, which the players' update
+channel reads.
 """
 import argparse
 import concurrent.futures
@@ -40,9 +51,9 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parents[2]
 REBORN = PROJECT.parent / 'Y2Reborn'
 OUT = PROJECT / 'out'
-REPO = 'SchulzCode/Y2Linux'
-KEY = Path.home() / '.local/share/y2linux/signing/platform-v1-release-20261015.key'
-KEY_ID = 'platform-v1-release-20261015'
+REPO = 'Blunk/Y1Linux'
+KEY = Path.home() / '.local/share/y1linux/signing/y1linux-release-20261122.key'
+KEY_ID = 'y1linux-release-20261122'
 STOCK = Path(os.environ.get('Y2_STOCK_PACKAGE', '/home/luca/Dokumente/Code/Y2Player/y2_v3.2.0_FM-20260813'))
 WORKSPACE = OUT / 'build'
 # The platform/Reborn contract types (docs/planning/PLATFORM-RUST-PORT-PLAN.md §4): Y2Linux holds the crate,
@@ -124,7 +135,7 @@ def bump(args):
     prefix, minor = identity['rootfs_version'].rsplit('.', 1)
     identity.update(release_version=args.version,
                     rootfs_version=f'{prefix}.{int(minor) + 1}',
-                    build_id='Y2LINUX-' + re.sub(r'-([A-Z]+)\.(\d+(\.\d+)*)$', r'-\1-\2', args.version.upper()),  # Y2LINUX-1.0.0-BETA-3, -BETA-4.1, -BETA-9.2.1
+                    build_id=('Y1LINUX-' if args.device == 'y1' else 'Y2LINUX-') + re.sub(r'-([A-Z]+)\.(\d+(\.\d+)*)$', r'-\1-\2', args.version.upper()),  # Y2LINUX-1.0.0-BETA-3, -BETA-4.1, -BETA-9.2.1
                     update_sequence=args.sequence or identity['update_sequence'] + 100)
     release.write_text(json.dumps(identity, indent=2) + '\n')
     config = PROJECT / 'kernel/config/production.config'
@@ -143,6 +154,9 @@ def bump(args):
     assert count == 1, 'Reborn Cargo.toml version'
     cargo.write_text(text)
     subprocess.run(['cargo', 'update', '--workspace', '--offline'], cwd=REBORN, check=True)
+    # The version is in every workspace crate's build hash: the old version's host build output would stay
+    # forever (Y2Reborn's target/debug reached 197 GB over 132 versions, 2026-11-28).
+    subprocess.run(['cargo', 'clean', '--offline', '--profile', 'dev'], cwd=REBORN, check=True)
     print(f'{old} -> {args.version}, sequence {identity["update_sequence"]}, root {identity["rootfs_version"]}.\n'
           'Review, run the checks, commit both repositories, then: release.py build --label <N>')
 
@@ -162,11 +176,12 @@ def stock_radio_files(stock_system):
         return {path.name: path.read_bytes() for path in sorted(installed.iterdir()) if path.is_file()}
 
 
-def firmware_free(images, stock_system):
-    files = stock_radio_files(stock_system)
+def firmware_free(images, files):
+    """image name -> whether a 64-byte probe of any large firmware file (name -> bytes) occurs in it or in one of
+    its gzip streams."""
     probes = [data[4096:4160] for data in files.values() if len(data) > 8192]
     if not probes:
-        raise SystemExit('firmware scan: no probes from the stock system.img')
+        raise SystemExit('firmware scan: no probes from the firmware files')
     result = {}
     for image in images:
         data = image.read_bytes()
@@ -192,25 +207,28 @@ def deterministic_tar(output, root, members, epoch):
                 archive.add(path, arcname=path.relative_to(root.parent).as_posix(), recursive=False, filter=normalise)
 
 
-def build(args):
+def start(label):
+    """A fresh out/release-<label> for a release built from committed sources, and its step runner."""
     for repo in (PROJECT, REBORN):
         if git(repo, 'status', '--porcelain'):
             raise SystemExit(f'{repo.name}: commit the reviewed source first')
     difference = contract_difference()
     if difference:
         raise SystemExit(f'{difference}: run release.py sync-contract and commit Y2Reborn')
-    folder = WORKSPACE
-    release = OUT / f'release-{args.label}'
+    release = OUT / f'release-{label}'
     if (release / 'summary.json').exists():
         raise SystemExit(f'{release.name} is a finished release output; pick another label')
     shutil.rmtree(release, ignore_errors=True)  # a failed attempt
     release.mkdir(parents=True)
     logs = release / 'receipts'
     logs.mkdir()
-    steps = Steps(logs)
-    started = time.monotonic()
+    return release, Steps(logs)
 
-    fresh = args.clean or not (folder / 'buildroot/.config').exists()
+
+def build_root(steps, clean):
+    """Y2ROOT in the workspace out/build (resumed at the kernel unless clean or new); whether it started over."""
+    folder = WORKSPACE
+    fresh = clean or not (folder / 'buildroot/.config').exists()
     if fresh:
         shutil.rmtree(folder, ignore_errors=True)
     else:
@@ -222,46 +240,59 @@ def build(args):
     if not fresh:
         command += ['--resume', 'kernel']
     steps.run('build', command, log='build.log')
+    return fresh
+
+
+def checks(steps, folder, lanes):
+    """The release checks every player's build gets, in parallel with the player's own `lanes`: the production
+    tests, the ELF closure, the installed ARM programs, the release inventory and Buildroot's legal-info.
+    Returns the number of production tests run."""
+    builder = ['python3', 'tools/build/run.py', '--output', folder.relative_to(PROJECT), '--']
+    legal_env = dict(os.environ, PATH=str(PROJECT / '.cache/host-tools') + os.pathsep + os.environ['PATH'],
+                     BR2_DL_DIR=str(PROJECT / '.cache/buildroot-dl'), Y2_ARTIFACT_DIR=str(folder), LC_ALL='C', TZ='UTC')
+    moment = time.monotonic()
+    common = [
+        [('production-tests', builder + ['sh', '/project/tools/production/tests.sh'])],
+        [('elf-closure', ['python3', 'tools/production/check_elf.py', folder / 'buildroot/target']),
+         ('installed-arm', ['python3', 'tools/production/check_installed_arm.py', '--build', folder])],
+        [('release-inventory', ['python3', 'tools/production/release_inventory.py', '--build', folder,
+                                '--output', folder / 'release-inventory.json'])],
+    ]
+    with concurrent.futures.ThreadPoolExecutor(len(common) + len(lanes)) as pool:
+        futures = [pool.submit(lambda lane=lane: [steps.run(*step) for step in lane]) for lane in common + lanes]
+        # Buildroot's make must not run twice on one output folder at a time.
+        futures[2] = pool.submit(lambda inventory=futures[2]: (inventory.result(), steps.run(
+            'legal-info', ['make', '-C', PROJECT / '.cache/sources/buildroot-2026.08', f'O={folder / "buildroot"}',
+                           f'BR2_EXTERNAL={PROJECT / "buildroot"}', 'legal-info'], env=legal_env)))
+        for future in futures:
+            future.result()
+    steps.durations['checks (parallel)'] = round(time.monotonic() - moment, 1)
+    suite = (steps.logs / 'production-tests.log').read_text()
+    if re.search(r'^(FAIL|ERROR):', suite, re.M):
+        raise SystemExit('production tests reported failures')
+    return sum(int(n) for n in re.findall(r'^Ran (\d+) tests?', suite, re.M))
+
+
+def build(args):
+    release, steps = start(args.label)
+    started = time.monotonic()
+    folder = WORKSPACE
+    fresh = build_root(steps, args.clean)
     versions = json.loads((folder / 'versions.json').read_text())
     version = versions['release_version']
     base = args.base_package.resolve() if args.base_package else previous_package(release)
 
     update, first = release / 'update', release / 'first-install'
-    builder = ['python3', 'tools/build/run.py', '--output', folder.relative_to(PROJECT), '--']
-    legal_env = dict(os.environ, PATH=str(PROJECT / '.cache/host-tools') + os.pathsep + os.environ['PATH'],
-                     BR2_DL_DIR=str(PROJECT / '.cache/buildroot-dl'), Y2_ARTIFACT_DIR=str(folder), LC_ALL='C', TZ='UTC')
-    moment = time.monotonic()
-
-    def legal(name, argv, log=None):
-        steps.run(name, argv, env=legal_env, log=log)
-    with concurrent.futures.ThreadPoolExecutor(5) as pool:
-        lanes = [
-            [('production-tests', builder + ['sh', '/project/tools/production/tests.sh'])],
-            [('package', ['python3', 'tools/production/system_update.py', '--build', folder, '--base', base,
-                          '--fallback-rootfs', base / 'Y2ROOT.img', '--output', update, '--public']),
-             ('package-validation', ['python3', 'tools/production/validate.py', update, '--build', folder]),
-             ('package-privacy', ['sh', '-c', f'python3 tools/production/privacy.py --tree "{update}" && '
-                                  f'python3 tools/production/privacy.py --root-image "{update}/Y2ROOT.img"'])],
-            [('elf-closure', ['python3', 'tools/production/check_elf.py', folder / 'buildroot/target']),
-             ('installed-arm', ['python3', 'tools/production/check_installed_arm.py', '--build', folder])],
-            [('release-inventory', ['python3', 'tools/production/release_inventory.py', '--build', folder,
-                                    '--output', folder / 'release-inventory.json'])],
-            [('first-install-package', ['python3', 'tools/production/package.py', '--build', folder, '--output', first,
-                                        '--stock', STOCK, '--public']),
-             ('first-install-validation', ['python3', 'tools/production/validate.py', first, '--build', folder])],
-        ]
-        futures = [pool.submit(lambda lane=lane: [steps.run(*step) for step in lane]) for lane in lanes]
-        # Buildroot's make must not run twice on one output folder at a time.
-        futures[3] = pool.submit(lambda inventory=futures[3]: (inventory.result(), legal(
-            'legal-info', ['make', '-C', PROJECT / '.cache/sources/buildroot-2026.08', f'O={folder / "buildroot"}',
-                           f'BR2_EXTERNAL={PROJECT / "buildroot"}', 'legal-info'])))
-        for future in futures:
-            future.result()
-    steps.durations['checks (parallel)'] = round(time.monotonic() - moment, 1)
-    suite = (logs / 'production-tests.log').read_text()
-    ran = sum(int(n) for n in re.findall(r'^Ran (\d+) tests?', suite, re.M))
-    if re.search(r'^(FAIL|ERROR):', suite, re.M):
-        raise SystemExit('production tests reported failures')
+    ran = checks(steps, folder, [
+        [('package', ['python3', 'tools/production/system_update.py', '--build', folder, '--base', base,
+                      '--fallback-rootfs', base / 'Y2ROOT.img', '--output', update, '--public']),
+         ('package-validation', ['python3', 'tools/production/validate.py', update, '--build', folder]),
+         ('package-privacy', ['sh', '-c', f'python3 tools/production/privacy.py --tree "{update}" && '
+                              f'python3 tools/production/privacy.py --root-image "{update}/Y2ROOT.img"'])],
+        [('first-install-package', ['python3', 'tools/production/package.py', '--build', folder, '--output', first,
+                                    '--stock', STOCK, '--public']),
+         ('first-install-validation', ['python3', 'tools/production/validate.py', first, '--build', folder])],
+    ])
 
     ota = release / 'ota'
     steps.run('ota-sign', ['python3', 'tools/update/package.py', 'candidate', update, '--output', ota,
@@ -269,7 +300,7 @@ def build(args):
               log='ota-release.json')
     moment = time.monotonic()
     images = [first / name for name in ('Y2ROOT.img', 'BOOTIMG.img', 'RECOVERY.img', 'Y2DATA.img')]
-    scan = firmware_free(images, STOCK / 'system.img')
+    scan = firmware_free(images, stock_radio_files(STOCK / 'system.img'))
     steps.durations['firmware-scan'] = round(time.monotonic() - moment, 1)
     if any(scan.values()):
         raise SystemExit(f'MediaTek firmware found in {[name for name, hit in scan.items() if hit]}')
@@ -285,34 +316,7 @@ def build(args):
     # The images barely compress; -6 instead of -9 costs ~1 % size.
     subprocess.run(['zip', '-q', '-r', '-6', assets / f'{name}.zip', name], cwd=release, check=True)
     shutil.rmtree(staging)
-    legal_info = folder / 'buildroot/legal-info'
-    epoch = int(json.loads((PROJECT / 'buildroot/inputs.lock.json').read_text())['source_date_epoch'])
-    own = sorted(path.name for path in (legal_info / 'sources').iterdir()
-                 if path.name.startswith(('y2-', 'reborn')))
-    third = release / 'third-party.tar'
-    deterministic_tar(third, legal_info, [f'sources/{path.name}' for path in (legal_info / 'sources').iterdir()
-                                          if path.name not in own] + ['host-sources'], epoch)
-    third_name = f'Y2Linux-sources-third-party-{sha256(third)[:12]}.tar'
-    third.rename(assets / third_name)
-    note = legal_info / 'THIRD-PARTY-SOURCES.txt'
-    note.write_text(f'The package sources listed in manifest.csv and host-manifest.csv, except this project\'s own '
-                    f'packages (sources/{", sources/".join(own)}), are in {third_name} '
-                    f'(SHA-256 {sha256(assets / third_name)}), attached to or linked from this release.\n')
-    # glibc and GCC's runtime libraries come from the prebuilt Bootlin toolchain,
-    # whose sources legal-info does not save (V1 readiness A7).
-    sys.path.insert(0, str(PROJECT))  # run as a script: tools/ is not on the path
-    from tools.production.toolchain_sources import archive as toolchain_sources
-    toolchain = toolchain_sources()
-    shutil.copy2(toolchain, assets / toolchain.name)
-    with note.open('a') as stream:
-        stream.write(f'glibc and the GCC runtime libraries come from the prebuilt Bootlin toolchain; their sources '
-                     f'are in {toolchain.name} (SHA-256 {sha256(toolchain)}), attached to or linked from this release.\n')
-    deterministic_tar(assets / f'Y2Linux-{version}-sources-buildroot-legal-info.tar', legal_info,
-                      [path.name for path in legal_info.iterdir() if path.name not in ('sources', 'host-sources')]
-                      + [f'sources/{name}' for name in own], epoch)
-    # The exact kernel release the images carry, e.g. linux-6.18.56.tar.xz.
-    linux = PROJECT / '.cache/downloads' / f"linux-{versions['kernel_version'].split('-', 1)[0]}.tar.xz"
-    shutil.copy2(linux, assets / linux.name)
+    source_assets(assets, release, folder, versions, 'Y2Linux')
     sums = ''.join(f'{sha256(path)}  {path.name}\n' for path in sorted(assets.iterdir()) if path.name != 'SHA256SUMS')
     (assets / 'SHA256SUMS').write_text(sums)
     steps.durations['assets'] = round(time.monotonic() - moment, 1)
@@ -326,14 +330,53 @@ def build(args):
                'images': {path.name: sha256(path) for path in images},
                'assets': {path.name: path.stat().st_size for path in sorted(assets.iterdir())},
                'durations_s': steps.durations}
+    finish(release, summary, args)
+
+
+def finish(release, summary, args):
+    """summary.json, its receipts kept apart from the prunable output, and the prune."""
     (release / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     # Small receipts outlive the pruned build (archive convention since 13).
     receipts = OUT / f'deep-sleep-final/build{args.label}-receipts'
-    shutil.copytree(logs, receipts, dirs_exist_ok=True)
+    shutil.copytree(release / 'receipts', receipts, dirs_exist_ok=True)
     shutil.copy2(release / 'summary.json', receipts / 'summary.json')
     print(json.dumps(summary, indent=2))
     if not args.no_prune:
         prune(args.keep)
+
+
+def source_assets(assets, release, folder, versions, product):
+    """The corresponding source every release carries: this project's own Buildroot packages and legal-info
+    (<product>-<version>-sources-buildroot-legal-info.tar), the third-party package sources, the toolchain's
+    library sources and the Linux release the kernels are built from."""
+    legal_info = folder / 'buildroot/legal-info'
+    epoch = int(json.loads((PROJECT / 'buildroot/inputs.lock.json').read_text())['source_date_epoch'])
+    own = sorted(path.name for path in (legal_info / 'sources').iterdir()
+                 if path.name.startswith(('y2-', 'reborn')))
+    third = release / 'third-party.tar'
+    deterministic_tar(third, legal_info, [f'sources/{path.name}' for path in (legal_info / 'sources').iterdir()
+                                          if path.name not in own] + ['host-sources'], epoch)
+    third_name = f'Y2Linux-sources-third-party-{sha256(third)[:12]}.tar'
+    third.rename(assets / third_name)
+    note = legal_info / 'THIRD-PARTY-SOURCES.txt'
+    note.write_text(f'The package sources listed in manifest.csv and host-manifest.csv, except this project\'s own '
+                    f'packages (sources/{", sources/".join(own)}), are in {third_name} '
+                    f'(SHA-256 {sha256(assets / third_name)}), attached to this release.\n')
+    # glibc and GCC's runtime libraries come from the prebuilt Bootlin toolchain,
+    # whose sources legal-info does not save (V1 readiness A7).
+    sys.path.insert(0, str(PROJECT))  # run as a script: tools/ is not on the path
+    from tools.production.toolchain_sources import archive as toolchain_sources
+    toolchain = toolchain_sources()
+    shutil.copy2(toolchain, assets / toolchain.name)
+    with note.open('a') as stream:
+        stream.write(f'glibc and the GCC runtime libraries come from the prebuilt Bootlin toolchain; their sources '
+                     f'are in {toolchain.name} (SHA-256 {sha256(toolchain)}), attached to this release.\n')
+    deterministic_tar(assets / f'{product}-{versions["release_version"]}-sources-buildroot-legal-info.tar', legal_info,
+                      [path.name for path in legal_info.iterdir() if path.name not in ('sources', 'host-sources')]
+                      + [f'sources/{name}' for name in own], epoch)
+    # The exact kernel release the images carry, e.g. linux-6.18.56.tar.xz.
+    linux = PROJECT / '.cache/downloads' / f"linux-{versions['kernel_version'].split('-', 1)[0]}.tar.xz"
+    shutil.copy2(linux, assets / linux.name)
 
 
 def previous_package(current=None):
@@ -450,15 +493,65 @@ def prune(keep=2, dry_run=False):
 
 # ---------------------------------------------------------------- publish
 
-def published_assets():
-    """name -> (release tag, download url, digest) for every asset already on GitHub."""
-    pages = subprocess.check_output(['gh', 'api', '--paginate', f'repos/{REPO}/releases', '--jq', '.[]|@json'], text=True)
-    found = {}
-    for release in map(json.loads, pages.splitlines()):
-        for asset in release['assets']:
-            found.setdefault(asset['name'], (release['tag_name'], asset['browser_download_url'],
-                                             (asset.get('digest') or '').removeprefix('sha256:'), asset['size']))
-    return found
+GITHUB_KEEP = 10
+DOWNLOAD = re.compile(rf'/{re.escape(REPO)}/releases/download/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)')
+
+
+def gh(*args):
+    subprocess.run(['gh', *map(str, args)], check=True)
+
+
+def github_releases():
+    """Every published (non-draft) GitHub release, newest first."""
+    pages = subprocess.check_output(['gh', 'api', '--paginate', f'repos/{REPO}/releases', '--jq', '.[]|@json'],
+                                    text=True)
+    releases = [release for release in map(json.loads, pages.splitlines()) if not release['draft']]
+    return sorted(releases, key=lambda release: release['published_at'], reverse=True)
+
+
+def prune_github(keep=GITHUB_KEEP, dry_run=False):
+    """Keep the `keep` newest GitHub releases; delete the older ones (their git tags stay).
+
+    A kept release of 9.3.42 or earlier may link a source archive that an older
+    release carries. Before that release goes, the archive is copied to the
+    newest kept release that links it and the text of every kept release is
+    pointed there: no kept release loses its sources.
+    """
+    releases = github_releases()
+    kept, doomed = releases[:keep], releases[keep:]
+    doomed_tags = {release['tag_name'] for release in doomed}
+    moves = {}  # (tag that carries it, asset) -> kept tag it moves to; newest linking release first
+    for release in kept:
+        for tag, name in DOWNLOAD.findall(release['body'] or ''):
+            if tag in doomed_tags:
+                moves.setdefault((tag, name), release['tag_name'])
+    carried = {release['tag_name']: {asset['name'] for asset in release['assets']} for release in kept}
+    for (old, name), new in sorted(moves.items()):
+        print(f'{"would move" if dry_run else "moving"} {name}: {old} -> {new}')
+        if dry_run or name in carried[new]:
+            continue
+        with tempfile.TemporaryDirectory(prefix='y2-release-asset-') as folder:
+            gh('release', 'download', old, '-R', REPO, '-p', name, '-D', folder)
+            gh('release', 'upload', new, '-R', REPO, Path(folder) / name)
+    for release in kept:
+        body = release['body'] or ''
+        text = body
+        for (old, name), new in moves.items():
+            text = text.replace(f'/download/{old}/{name}) (attached to `{old}`)',
+                                f'/download/{new}/{name}) (attached to `{new}`)')
+            text = text.replace(f'/download/{old}/{name}', f'/download/{new}/{name}')
+        if text != body:
+            print(f'{"would point" if dry_run else "pointing"} {release["tag_name"]} at the moved sources')
+            if not dry_run:
+                with tempfile.NamedTemporaryFile('w', suffix='.md', prefix='y2-notes-') as notes:
+                    notes.write(text)
+                    notes.flush()
+                    gh('release', 'edit', release['tag_name'], '-R', REPO, '--notes-file', notes.name)
+    for release in doomed:
+        print(f'{"would delete" if dry_run else "deleting"} release {release["tag_name"]} ({release["name"]})')
+        if not dry_run:
+            gh('release', 'delete', release['tag_name'], '-R', REPO, '--yes')
+    return [release['tag_name'] for release in kept], sorted(doomed_tags), moves
 
 
 # The release text is read on GitHub and inside updaters such as the community Innioasis Updater,
@@ -503,12 +596,105 @@ def check_notes(notes):
                          'hide everything above it; reword it')
 
 
+INDEX_URL = f'https://github.com/{REPO}/releases/latest/download/releases.json'
+
+
+def package_tools():
+    """tools/update/package.py (signing and the release index), imported from the project."""
+    sys.path.insert(0, str(PROJECT))
+    from tools.update import package
+    return package
+
+
+def served(url):
+    """The bytes GitHub serves at `url`, or None for a 404."""
+    result = subprocess.run(['curl', '-sSL', '--fail-with-body', '-o', '-', '-w', '\\n%{http_code}', url],
+                            capture_output=True)
+    body, _, code = result.stdout.rpartition(b'\n')
+    if code == b'404':
+        return None
+    if result.returncode or code != b'200':
+        raise SystemExit(f'{url}: HTTP {code.decode() or "error"}')
+    return body
+
+
+def current_index():
+    """The release index the channel serves now (none before the first one)."""
+    raw = served(INDEX_URL)
+    return json.loads(raw) if raw else None
+
+
+def write_index(folder, latest, withdrawn, key):
+    """Sign releases.json/.sig into `folder`; the serial is the time, so it only goes forward."""
+    package = package_tools()
+    serial = int(time.time())
+    previous = current_index()
+    if previous and previous['serial'] >= serial:
+        serial = previous['serial'] + 1
+    return package.release_index(folder, latest, key, KEY_ID, serial, withdrawn)
+
+
+def withdraw(args):
+    """Take back a published release: the index lists it as withdrawn (players that checked it are
+    told and offered the current one; a download of it is refused), and if it was the newest the
+    previous release becomes the one offered again, on GitHub too (older players read releases/latest)."""
+    if not args.yes:
+        raise SystemExit('withdrawing a release is outward-facing: pass --yes once the owner said so')
+    package = package_tools()
+    index = current_index()
+    if index is None:
+        raise SystemExit('the channel has no release index yet')
+    releases = [r for r in github_releases() if not r['prerelease']]
+    tags = [r['tag_name'] for r in releases]
+    if args.tag not in tags:
+        raise SystemExit(f'{args.tag}: no such published release')
+    gone = {w['sequence'] for w in index.get('withdrawn', [])}
+
+    def entry(tag):
+        raw = served(f'https://github.com/{REPO}/releases/download/{tag}/manifest.json')
+        if raw is None:
+            raise SystemExit(f'{tag}: no manifest.json')
+        return package.index_entry(tag, raw)
+
+    target = entry(args.tag)
+    if target['sequence'] in gone:
+        raise SystemExit(f'{args.tag} is withdrawn already')
+    withdrawn = [*index.get('withdrawn', []), dict(sequence=target['sequence'],
+                                                   release_version=target['release_version'],
+                                                   reason=args.reason)]
+    gone.add(target['sequence'])
+    latest = index['latest']
+    if latest['sequence'] == target['sequence']:
+        # The newest release that is still good, older than the withdrawn one.
+        candidates = [entry(tag) for tag in tags if tag != args.tag]
+        good = [c for c in candidates if c['sequence'] < target['sequence'] and c['sequence'] not in gone]
+        if not good:
+            raise SystemExit('no earlier release left to offer')
+        latest = max(good, key=lambda c: c['sequence'])
+    with tempfile.TemporaryDirectory(prefix='y2-release-index-') as folder:
+        write_index(folder, latest, withdrawn, args.key)
+        if latest['tag'] != index['latest']['tag']:
+            gh('release', 'edit', latest['tag'], '-R', REPO, '--latest')
+        gh('release', 'upload', latest['tag'], '-R', REPO, '--clobber',
+           Path(folder) / 'releases.json', Path(folder) / 'releases.sig')
+        if served(INDEX_URL) != (Path(folder) / 'releases.json').read_bytes():
+            raise SystemExit('releases/latest does not serve the new index yet')
+    body = subprocess.check_output(['gh', 'release', 'view', args.tag, '-R', REPO, '--json', 'body', '--jq',
+                                    '.body'], text=True)
+    if not body.startswith('**Withdrawn'):
+        with tempfile.NamedTemporaryFile('w', suffix='.md', prefix='y2-notes-') as notes:
+            notes.write(f'**Withdrawn: {args.reason}** Players no longer install this release.\n\n{body}')
+            notes.flush()
+            gh('release', 'edit', args.tag, '-R', REPO, '--notes-file', notes.name)
+    print(f'withdrew {args.tag} (sequence {target["sequence"]}); offered: {latest["tag"]}')
+
+
 def publish(args):
     if not args.yes:
         raise SystemExit('publishing is outward-facing: pass --yes once the owner said to publish')
     release = OUT / f'release-{args.label}'
     summary = json.loads((release / 'summary.json').read_text())
-    tag = f'baseline-{args.label}'
+    tag = summary.get('tag', f'baseline-{args.label}')
     for repo in (PROJECT, REBORN):
         if git(repo, 'status', '--porcelain'):
             raise SystemExit(f'{repo.name}: uncommitted changes')
@@ -520,41 +706,40 @@ def publish(args):
     if any(not (name.startswith('docs/') or name == 'readme.md') for name in after):
         raise SystemExit(f'Y2Linux changed more than documentation since the build: {after}')
 
-    assets = release / 'assets'
-    existing = published_assets()
-    upload, linked = [], []
-    for path in sorted(assets.iterdir()):
-        known = existing.get(path.name)
-        if (path.name.startswith(('Y2Linux-sources-third-party-', 'Y2Linux-sources-toolchain-')) or
-                re.fullmatch(r'linux-[\d.]+\.tar\.xz', path.name)):
-            if known and known[3] == path.stat().st_size and known[2] in ('', sha256(path)):
-                linked.append((path, known))
-                continue
-        upload.append(path)
+    # The signed release index: this release on offer, the withdrawn ones carried over. Players pin
+    # its tag and manifest (docs/architecture/platform-update-v1.md).
+    previous = current_index()
+    package = package_tools()
+    latest = package.index_entry(tag, (release / 'assets/manifest.json').read_bytes())
+    write_index(release / 'assets', latest, (previous or {}).get('withdrawn', []), args.key)
+    # Every release carries all its files, the source archives included: one that links another release's
+    # copy loses its sources when that release is pruned (github-prune).
+    upload = sorted((release / 'assets').iterdir())
     notes = Path(args.notes).read_text().rstrip('\n')
     check_notes(notes)
-    if linked:
-        notes += f'\n\n{GITHUB_ONLY}\n\n## Sources unchanged since an earlier release\n' + ''.join(
-            f'- [`{path.name}`]({url}) (attached to `{where}`), SHA-256 `{sha256(path)}`\n'
-            for path, (where, url, _, _) in linked) + f'\n{GITHUB_ONLY_END}'
-
     notes_file = release / 'release-notes.md'
     notes_file.write_text(notes + '\n')
 
-    message = f'{args.title} (Baseline {args.label})\n\n{Path(args.notes).read_text().split(chr(10) + chr(10))[0]}'
+    heading = args.title if 'tag' in summary else f'{args.title} (Baseline {args.label})'
+    message = f'{heading}\n\n{Path(args.notes).read_text().split(chr(10) + chr(10))[0]}'
     for repo in (PROJECT, REBORN):
         if subprocess.run(['git', 'rev-parse', '-q', '--verify', f'refs/tags/{tag}'], cwd=repo,
                           capture_output=True).returncode:
             subprocess.run(['git', 'tag', '-a', tag, '-m', message], cwd=repo, check=True)
-        subprocess.run(['git', 'push', 'origin', 'main', tag], cwd=repo, check=True)
+        subprocess.run(['git', 'push', 'origin', git(repo, 'branch', '--show-current'), tag], cwd=repo, check=True)
     subprocess.run(['gh', 'release', 'create', tag, '-R', REPO, '--title', args.title, '--notes-file', notes_file,
                     '--latest', *upload], check=True)
-    served = subprocess.run(['curl', '-sSL', f'https://github.com/{REPO}/releases/latest/download/manifest.json'],
+    served_manifest = subprocess.run(['curl', '-sSL', f'https://github.com/{REPO}/releases/latest/download/manifest.json'],
                             capture_output=True, check=True).stdout
-    if served != (assets / 'manifest.json').read_bytes():
+    if served_manifest != (release / 'assets/manifest.json').read_bytes():
         raise SystemExit('releases/latest does not serve this manifest yet')
+    if served(INDEX_URL) != (release / 'assets/releases.json').read_bytes():
+        raise SystemExit('releases/latest does not serve this release index yet')
     (release / 'published.json').write_text(json.dumps({'tag': tag, 'title': args.title}) + '\n')
-    print(f'published {tag}: uploaded {len(upload)}, linked {len(linked)}; latest serves it')
+    print(f'published {tag}: uploaded {len(upload)}; latest serves it')
+    prune_github(args.keep_github)
+    # This release is now the base of the next update: the base it replaces goes from out/ as well.
+    prune(args.keep)
 
 
 def main():
@@ -563,8 +748,12 @@ def main():
     p = sub.add_parser('bump', help='set the release identity in both repositories')
     p.add_argument('--version', required=True)
     p.add_argument('--sequence', type=int, help='update sequence (default: previous + 100)')
+    p.add_argument('--device', choices=('y1', 'y2'), default='y1', help='the build ID prefix (Y1LINUX-/Y2LINUX-)')
     p = sub.add_parser('build', help='build, check, sign and assemble a release (local only)')
     p.add_argument('--label', required=True, help='baseline number, e.g. 52')
+    p.add_argument('--device', choices=('y1', 'y2'), default='y1')
+    p.add_argument('--firmware', type=Path, help="the Y1's radio firmware for the firmware scan "
+                   '(default ~/.local/share/y1linux/stock-firmware)')
     p.add_argument('--clean', action='store_true', help='rebuild the workspace out/build from scratch')
     p.add_argument('--base-package', type=Path, help='sealed update package of the previous release')
     p.add_argument('--key', type=Path, default=KEY)
@@ -579,12 +768,37 @@ def main():
     p.add_argument('--label', required=True)
     p.add_argument('--title', required=True)
     p.add_argument('--notes', required=True, help='release notes (Markdown file)')
+    p.add_argument('--keep-github', type=int, default=GITHUB_KEEP, help='GitHub releases kept afterwards')
+    p.add_argument('--keep', type=int, default=2, help='release outputs kept in out/ afterwards')
+    p.add_argument('--key', type=Path, default=KEY, help='signs the release index')
+    p.add_argument('--yes', action='store_true')
+    p = sub.add_parser('withdraw', help='take back a published release (signed index; previous one offered)')
+    p.add_argument('--tag', required=True, help='e.g. baseline-296')
+    p.add_argument('--reason', required=True, help='one line, shown on the release page')
+    p.add_argument('--key', type=Path, default=KEY)
+    p.add_argument('--yes', action='store_true')
+    p = sub.add_parser('github-prune', help='delete all but the newest GitHub releases (git tags stay)')
+    p.add_argument('--keep', type=int, default=GITHUB_KEEP)
+    p.add_argument('--dry-run', action='store_true')
     p.add_argument('--yes', action='store_true')
     args = parser.parse_args()
     if args.command == 'prune':
         prune(args.keep, args.dry_run)
         return
-    {'bump': bump, 'build': build, 'publish': publish, 'sync-contract': sync_contract}[args.command](args)
+    if args.command == 'github-prune':
+        if not (args.dry_run or args.yes):
+            raise SystemExit('deleting GitHub releases is outward-facing: '
+                             'pass --dry-run, or --yes once the owner said so')
+        prune_github(args.keep, args.dry_run)
+        return
+    if args.command == 'build' and args.device == 'y1':
+        sys.path.insert(0, str(PROJECT))  # run as a script: tools/ is not on the path
+        from tools.production import y1_release
+        args.firmware = args.firmware or y1_release.FIRMWARE
+        y1_release.build(args)
+        return
+    {'bump': bump, 'build': build, 'publish': publish, 'sync-contract': sync_contract,
+     'withdraw': withdraw}[args.command](args)
 
 
 if __name__ == '__main__':

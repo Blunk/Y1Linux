@@ -31,6 +31,17 @@ if [ "${1:-}" = "--baseline" ]; then
 fi
 baseline=${1:-}
 [ -z "$baseline" ] || [ -d "$baseline" ] || { echo "no baseline at $baseline" >&2; exit 2; }
+# Cargo never deletes the output of an earlier version, flag set or test binary: Y2Reborn's target/debug had
+# reached 197 GB (2026-11-28). Past Y2_TARGET_LIMIT_GB (default 20) a host build folder starts over.
+limit_gb=${Y2_TARGET_LIMIT_GB:-20}
+for debug in "$project/platform/target/debug" "$project/../Y2Reborn/target/debug"; do
+    [ -d "$debug" ] || continue
+    size_gb=$(( $(du -sk "$debug" | cut -f1) / 1048576 ))
+    if [ "$size_gb" -ge "$limit_gb" ]; then
+        echo "note: $debug is $size_gb GB (limit $limit_gb GB): removed, this run rebuilds it"
+        rm -rf "$debug"
+    fi
+done
 cd platform || exit 1
 cargo fmt
 out=$(cargo clippy --offline --locked --all-targets -q 2>&1 | grep -E '^(warning|error)' -A6)

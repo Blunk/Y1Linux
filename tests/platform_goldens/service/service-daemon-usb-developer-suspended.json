@@ -232,6 +232,23 @@
      "block_export": false,
      "boot_id": "boot-a",
      "cable": "suspended",
+     "changes": [
+      {
+       "at": "<volatile>",
+       "detail": "none to developer, drive false",
+       "event": "setup"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "musb-hdrc.0",
+       "event": "bound"
+      },
+      {
+       "at": "<volatile>",
+       "detail": "suspended",
+       "event": "cable"
+      }
+     ],
      "error": null,
      "filesystem_owner": "linux",
      "functions": [
@@ -243,6 +260,11 @@
      "refresh_generation": 0,
      "restarts": 0,
      "schema": "org.y2linux.usb-transfer/v1",
+     "sd_disk": {
+      "enabled": false,
+      "reason": null,
+      "state": "Off"
+     },
      "state": "Starting",
      "views": []
     },

@@ -99,10 +99,13 @@ int main(void){
 #define IRQ_NONE 0
 #define IRQ_HANDLED 1
 typedef int irqreturn_t;
+#define Y2_PSM_OFF 0
 struct y2_conn {
  bool transport_on;int dma_tx,dma_rx,tx_wait,irq[4],failure;
  unsigned txptr,rxptr;void *txdma,*rxdma,*btif;unsigned char *txbuf,*rxbuf;
+ int psm_state;bool psm_gated;unsigned psm_send_while_gated;
 };
+static void y2_psm_wake_irq(struct y2_conn *c){(void)c;}
 static uint32_t regs[32];
 static unsigned char fifo[8192],wire[8192];
 static unsigned wire_size,writes,bad_enable_order,stuck;
@@ -200,10 +203,13 @@ int main(void){
 #define IRQ_NONE 0
 #define IRQ_HANDLED 1
 typedef int irqreturn_t;
+#define Y2_PSM_OFF 0
 struct y2_conn {
  bool transport_on;int dma_tx,dma_rx,tx_wait,irq[4],failure;
  unsigned txptr,rxptr;void *txdma,*rxdma,*btif;unsigned char *txbuf,*rxbuf;
+ int psm_state;bool psm_gated;unsigned psm_send_while_gated;
 };
+static void y2_psm_wake_irq(struct y2_conn *c){(void)c;}
 static uint32_t rx[32],btif[32];
 static unsigned char ring[8192],got[8192];
 static unsigned got_size,wptr_reads,arrive_on_read,arrive_bytes;
@@ -263,7 +269,11 @@ int main(void){
         source=source.replace('void y2_stp_receive(', 'static void y2_stp_receive(')
         body='\n'.join(function(source,n) for n in
                        ('y2_stp_send','y2_stp_acknowledge','deliver','y2_stp_receive'))
-        body+='\n'+function((ROOT/'kernel/platform/connectivity/wmt.c').read_text().replace('int y2_conn_wmt(', 'static int y2_conn_wmt('), 'y2_conn_wmt')
+        wmt = (ROOT/'kernel/platform/connectivity/wmt.c').read_text()
+        wmt = wmt.replace('int y2_conn_wmt_awake(', 'static int y2_conn_wmt_awake(').replace('int y2_conn_wmt(', 'static int y2_conn_wmt(')
+        # Power saving off in this harness: holding the chip awake always succeeds (stp-psm.c).
+        body+='\nstatic int y2_psm_get(struct y2_conn *c){(void)c;return 0;}\nstatic void y2_psm_put(struct y2_conn *c){(void)c;}'
+        body+='\n'+function(wmt, 'y2_conn_wmt_awake')+'\n'+function(wmt, 'y2_conn_wmt')
         run_c(r'''
 #include <assert.h>
 #include <errno.h>
@@ -282,6 +292,7 @@ int main(void){
 struct y2_stp_frame {unsigned size;unsigned char data[Y2_STP_MAX_PAYLOAD+6];};
 struct y2_conn {
  int stp_lock,tx_wait,retry_work,response,failure,command;
+ unsigned psm_expect,psm_unsolicited;
  bool transport_on,full_stp,wmt_reg_read,wmt_rf_calibrate;
  unsigned chip,hvr,fvr;
  unsigned stp_pending,stp_tx,stp_oldest,stp_rx,stp_retries,rx_used,rx_needed,response_size;
@@ -555,6 +566,19 @@ int main(void) {
             ready = (t / 'run1/ready').read_text()
             self.assertIn('\nprotect_f=empty\nprotect_s=empty\n', ready)
             self.assertFalse((t / 'run1/ST33A004').exists())
+            self.assertIn('factory_backup=empty\n', ready)
+            # Y2Reborn #286: a filled backup is not used, not written, and only its shape is logged.
+            nvram = bytearray(0x500000)
+            nvram[0x1000:0x1004] = b'BinR'; nvram[0x1004:0x1600] = b'\x07' * 0x5fc
+            nvram[0x20000:0x20006] = bytes.fromhex('00a1b2c3d4e5')
+            (t / 'img/NVRAM.bin').write_bytes(nvram)
+            result = run('run3')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('factory_backup=unknown_unused\n', (t / 'run3/ready').read_text())
+            self.assertIn('4 of 10240 sectors, 2 runs: 0x1000+0x600:BinR 0x20000+0x200:-', result.stderr)
+            self.assertNotIn('a1b2c3', result.stderr.lower())
+            self.assertEqual((t / 'img/NVRAM.bin').read_bytes(), bytes(nvram))
+            (t / 'img/NVRAM.bin').write_bytes(bytes(0x500000))
             with open(t / 'img/PROTECT_S.bin', 'r+b') as f:
                 f.seek(5000); f.write(b'X')
             result = run('run2')
@@ -742,6 +766,7 @@ typedef unsigned char u8;
 #define HCI_OP_READ_LOCAL_EXT_FEATURES 0x1004
 #define HCI_QUIRK_BROKEN_LOCAL_EXT_FEATURES_PAGE_2 2
 #define HCI_CMD_TIMEOUT 2000
+#define Y2_CONN_EXT_FEATURES_QUIRK_CHIP 0x6582 /* the Y2's conn.h; the Y1's names 0x6572 */
 #define bt_dev_dbg(...) ((void)0)
 #define bt_dev_warn(...) ((void)0)
 struct hci_dev {

@@ -109,11 +109,18 @@ static int deliver(struct y2_conn *c, unsigned channel, const unsigned char *p, 
 	    !(READ_ONCE(c->wmt_reg_read) && p[1]==8 && size==16 && y2_conn_le16(p+2)==4))) return -EPROTO;
 	if (size > sizeof(c->response_data)) {
 		if (!c->full_stp || !READ_ONCE(c->wmt_rf_calibrate) ||
-		    !y2_wmt_rf_result(c->chip, c->hvr, c->fvr, p, size)) return -EPROTO;
+		    !Y2_CONN_RF_RESULT(c, p, size)) return -EPROTO;
 		/* The full RF event is already CRC-checked. Keep its real length
 		 * and status prefix; calibration results are neither copied into
 		 * the small command buffer nor logged/persisted as factory data. */
 		copy_size = 6;
+	}
+	/* Power-saving events (02 03 02 00 00 0x) only answer the step that waits
+	 * for one; any other is dropped and counted, never a transport failure. */
+	if (size == 6 && p[1] == 3 && y2_conn_le16(p + 2) == 2 && !p[4] &&
+	    READ_ONCE(c->psm_expect) != p[5]) {
+		c->psm_unsolicited++;
+		return 0;
 	}
 	if (completion_done(&c->response)) return -EPROTO;
 	memcpy(c->response_data, p, copy_size); c->response_size = size;

@@ -2,8 +2,9 @@
 //! `sleep request` launches with its `/run/y2/suspend.lock` open file description; no polling while
 //! asleep and no editable bypass on 04.
 //!
-//! The established PCM wakes every 30 minutes for a battery safety check. Only an unambiguous timer
-//! return can re-enter without restoring the screen/radios. All other wakes restore the application.
+//! The established PCM wakes for a battery safety check, every 30 minutes at first and further apart
+//! the longer the player lies untouched (`backoff`). Only an unambiguous timer return can re-enter
+//! without restoring the screen/radios. All other wakes restore the application.
 //! Critical operations use real flock ownership and bounded kernel leases, never the mere existence
 //! of a PID file.
 //!
@@ -12,7 +13,9 @@
 //! (`interrupted`: the run ends as `sleep_helper_interrupted`); during the restore it is checked only
 //! once the restore has finished, so a signal never leaves Reborn quiesced or the radios off.
 // SPDX-License-Identifier: GPL-2.0-only
+mod backoff;
 mod kernel;
+mod power_key;
 
 use super::{
     admission::{
@@ -25,6 +28,7 @@ use super::{
 };
 use kernel::enter;
 pub use kernel::{Kernel, Pm};
+use power_key::PowerKey;
 use serde_json::{Map, Value};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::{fs::File, io, os::unix::fs::MetadataExt, path::Path, sync::atomic::Ordering};
@@ -219,6 +223,7 @@ impl Run {
             woken(root, &previous_irqs)?;
         }
         let mut stale_counts = 0;
+        let mut maintenance_wakes = 0;
         loop {
             check()?;
             // Reading can block until an event finishes. The write rejects any intervening
@@ -227,11 +232,14 @@ impl Run {
                 count = pm.wakeup_count(root)?;
             }
             woken(root, &previous_irqs)?;
+            // Opened before the entry so its events of the sleep are kept for the return.
+            let mut power_key = PowerKey::open(root);
             let Some(current) = count.clone().filter(|c| is_decimal(c)) else {
                 return Err(E::refused("wakeup_count_unavailable"));
             };
             battery_and_cable(root)?;
             operation_state(root, true)?;
+            backoff::arm(root, pm, maintenance_wakes)?;
             record(root, Stage::new("syncing", Some(0)))?;
             service(root, &["/bin/sync"])?;
             record(root, Stage::new("kernel_suspend", Some(0)))?;
@@ -263,15 +271,20 @@ impl Run {
             if !self.restored_kernel {
                 return Err(E::RuntimeError("kernel_exit_not_proven".into()));
             }
-            if !timer_only(&value, &spm_state(root)) {
+            let pressed = power_key.as_mut().and_then(PowerKey::pressed);
+            if !timer_only(&value, &spm_state(root), pressed) {
                 break;
+            }
+            if value.wake_irqs_after() != value.wake_irqs_before.clone().unwrap_or_default() {
+                progress(root, "power_irq_without_press");
             }
             // No display, input reactivation, radio restore or library scan during a maintenance
             // return. Safety daemon gets a normal tick; the following admission also reads the
             // ADC directly.
             previous_irqs = value.wake_irqs_after();
             record(root, Stage::new("maintenance_wake", Some(0)))?;
-            pm.pause(2.0)?;
+            maintenance_wakes += 1;
+            backoff::await_safety_tick(root, pm)?;
             // The safety tick may publish a normal BAT0 notification. Begin a new handshake after
             // that pause; reusing the pre-tick count would reject an otherwise safe next cycle.
             // Preserve previous_irqs so Power/RTC during the pause still cancel entry, and the
@@ -566,9 +579,9 @@ fn marker(root: &Root, pm: &mut dyn Pm, stage: &str) -> Result<(), E> {
     pm.control(root, "/sys/firmware/y2_pm/stage", &format!("{stage}\n"))
 }
 
-/// A return only the SPM maintenance timer woke: proven on this boot, the Power and RTC counts
-/// unchanged.
-fn timer_only(value: &Receipt, spm: &Map<String, Value>) -> bool {
+/// A return only the SPM maintenance timer woke: proven on this boot, the RTC count unchanged and
+/// the Power count too, unless the key's input device proves no press arrived (`pressed`).
+fn timer_only(value: &Receipt, spm: &Map<String, Value>, pressed: Option<bool>) -> bool {
     let (before, after) = (
         value.wake_irqs_before.clone().unwrap_or_default(),
         value.wake_irqs_after(),
@@ -578,9 +591,10 @@ fn timer_only(value: &Receipt, spm: &Map<String, Value>) -> bool {
         .is_some_and(|p| p.kernel_completed && p.same_boot == Some(true))
         && spm.get("timer_wake").and_then(Value::as_str) == Some("1")
         && ["power", "rtc"].iter().all(|name| {
-            before
-                .get(*name)
-                .is_some_and(|b| after.get(*name) == Some(b))
+            (*name == "power" && pressed == Some(false))
+                || before
+                    .get(*name)
+                    .is_some_and(|b| after.get(*name) == Some(b))
         })
 }
 

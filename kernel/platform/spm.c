@@ -3,6 +3,7 @@
  * Stock FM binary reconciliation: docs/knowledge/m4-end-user-power.md. */
 #include <linux/io.h>
 #include <linux/delay.h>
+#include <linux/jiffies.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
@@ -72,6 +73,13 @@ static unsigned dormant_wake, dormant_debug, dormant_event, dormant_r13;
 static u64 dormant_residency_us;
 static unsigned dormant_restore_failures;
 static struct y2_spm_uart_sleep dormant_uart_sleep;
+/* #169: a missing ACK now costs 2.5 ms with interrupts off (stock limit).
+ * After this many timeouts in a row, DORMANT skips the handshake for ten
+ * minutes, so a boot without ACKs never spins for long. */
+#define Y2_DORMANT_UART_TIMEOUT_RUN 32U
+#define Y2_DORMANT_UART_PAUSE (600 * HZ)
+static unsigned dormant_uart_timeout_run, dormant_uart_pauses;
+static unsigned long dormant_uart_resume_at;
 extern struct sleep_save_sp sleep_save_sp;
 static unsigned dormant_context_phys;
 static bool dormant_qualification;
@@ -135,6 +143,24 @@ module_param(pwrap_gate, bool, 0644);
 static bool pwrap_gated;
 static unsigned pwrap_gates, pwrap_ungates, pwrap_gate_failures, pwrap_gate_sta;
 static void y2_golden_delay(unsigned us) { udelay(us); }
+/* Maintenance wake period (spm-suspend-policy.h). The sleep helper writes it
+ * before each entry to back off while the player lies untouched; an entry
+ * uses the value it found, and that value judges its timer return. */
+static unsigned maintenance_seconds = Y2_SPM_MAINTENANCE_S, armed_seconds = Y2_SPM_MAINTENANCE_S;
+static int maintenance_seconds_set(const char *val, const struct kernel_param *kp)
+{
+	unsigned seconds;
+	int ret = kstrtouint(val, 0, &seconds);
+	if (ret) return ret;
+	if (seconds < Y2_SPM_MAINTENANCE_MIN_S || seconds > Y2_SPM_MAINTENANCE_MAX_S) return -ERANGE;
+	WRITE_ONCE(maintenance_seconds, seconds);
+	return 0;
+}
+static const struct kernel_param_ops maintenance_seconds_ops = {
+	.set = maintenance_seconds_set, .get = param_get_uint,
+};
+module_param_cb(maintenance_seconds, &maintenance_seconds_ops, &maintenance_seconds, 0644);
+MODULE_PARM_DESC(maintenance_seconds, "timer wake period while suspended, 300..14400 s (default 1800)");
 
 static unsigned spm_read(void *context, unsigned reg)
 {
@@ -609,6 +635,7 @@ static unsigned golden_entry[Y2_GOLDEN_ROWS], golden_captures;
 static void __iomem *uart0_regs, *uart0_rx_mode;
 static unsigned uart_busy_refusals, uart_busy_recoveries, uart_busy_pdn, uart_busy_rx_mode;
 static unsigned uart_busy_lcr, uart_busy_ier, uart_busy_lsr, uart_busy_dma, uart_busy_sleep;
+static unsigned uart_busy_usb_select; /* UART0 + 0x90: the preloader UART-over-USB switch */
 static bool y2_spm_uart_busy(void); /* defined after y2_spm_enter: it writes */
 static unsigned y2_golden_read(unsigned row)
 {
@@ -645,6 +672,7 @@ static int y2_spm_enter(suspend_state_t state)
 	    smp_processor_id() != 0 || READ_ONCE(spm_broken)) return -EBUSY;
 	raw_spin_lock_irqsave(&spm_lock, flags);
 	entries++;
+	armed_seconds = READ_ONCE(maintenance_seconds);
 	/* Boot ROM fetches uncached physical instructions after CPU0 reset. */
 	__cpuc_flush_dcache_area((void *)y2_cpu_resume, 64);
 	ret = y2_ccf_boot_vector(__pa_symbol(y2_cpu_resume));
@@ -673,11 +701,11 @@ static int y2_spm_enter(suspend_state_t state)
 	y2_pmic_golden_capture();
 	/* 19: no AP PMIC access may follow until y2_pwrap_clock_ungate(). */
 	y2_pwrap_clock_gate();
-	ret = y2_spm_suspend_arm(&spm_io, pcm_address, infra);
+	ret = y2_spm_suspend_arm(&spm_io, pcm_address, infra, Y2_SPM_TICKS(armed_seconds));
 	if (ret == -EBUSY && y2_spm_uart_busy()) {
 		/* F47: one more request after the dump, then refuse as stock. */
 		uart_busy = true;
-		ret = y2_spm_suspend_arm(&spm_io, pcm_address, infra);
+		ret = y2_spm_suspend_arm(&spm_io, pcm_address, infra, Y2_SPM_TICKS(armed_seconds));
 		if (!ret) uart_busy_recoveries++;
 	}
 	y2_spm_journal_snapshot();
@@ -742,9 +770,9 @@ unlock:
 	if (restore_start) resume_restore_ns = ktime_get_mono_fast_ns() - restore_start;
 	raw_spin_unlock_irqrestore(&spm_lock, flags);
 	if (uart_busy)
-		pr_warn("Y2SPM: UART busy (no clock-off ACK) peri_pdn=%#x rx_mode=%#x lcr=%#x ier=%#x lsr=%#x dma=%#x sleep_en=%#x retry=%d refusals=%u recoveries=%u\n",
+		pr_warn("Y2SPM: UART busy (no clock-off ACK) peri_pdn=%#x rx_mode=%#x lcr=%#x ier=%#x lsr=%#x dma=%#x sleep_en=%#x usb_select=%#x retry=%d refusals=%u recoveries=%u\n",
 			uart_busy_pdn, uart_busy_rx_mode, uart_busy_lcr, uart_busy_ier, uart_busy_lsr,
-			uart_busy_dma, uart_busy_sleep, ret, uart_busy_refusals, uart_busy_recoveries);
+			uart_busy_dma, uart_busy_sleep, uart_busy_usb_select, ret, uart_busy_refusals, uart_busy_recoveries);
 	pr_info("Y2SPM: suspend result=%d resumes=%u wake=%#x ticks32k=%u event=%#x debug=%#x r13=%#x\n",
 		ret, resumes, last_wake, last_ticks, last_event, last_debug, last_r13);
 	return ret;
@@ -761,6 +789,7 @@ static bool y2_spm_uart_busy(void)
 	uart_busy_pdn = status ? ~0U : pdn;
 	uart_busy_rx_mode = uart0_rx_mode ? (readl(uart0_rx_mode) >> 9) & 7 : ~0U;
 	uart_busy_lcr = uart_busy_ier = uart_busy_lsr = uart_busy_dma = uart_busy_sleep = ~0U;
+	uart_busy_usb_select = ~0U;
 	if (status || (pdn & BIT(16)) || !uart0_regs) return true; /* never read it unclocked */
 	uart_busy_lcr = readl(uart0_regs + 0x0c);
 	if (!(uart_busy_lcr & 0x80)) { /* the divisor bank aliases IER and LSR */
@@ -769,6 +798,7 @@ static bool y2_spm_uart_busy(void)
 	}
 	uart_busy_dma = readl(uart0_regs + 0x4c);
 	uart_busy_sleep = readl(uart0_regs + Y2_UART_SLEEP_EN);
+	uart_busy_usb_select = readl(uart0_regs + 0x90);
 	/* The one part of the ACK Linux owns (8250_mtk sets it at probe and
 	 * resume); set it again before the single retry. */
 	if (uart_busy_sleep != 1) {
@@ -815,6 +845,9 @@ int y2_spm_dormant_idle(void)
 	if (!READ_ONCE(dormant_budget) || READ_ONCE(dormant_budget) < -1) { ret = -EACCES; goto out_idle; }
 	dormant_stage = "qualification_backstop";
 	if (READ_ONCE(dormant_budget) > 0 && !y2_pm_dormant_backstop_ready()) { ret = -EACCES; goto out_idle; }
+	dormant_stage = "uart_pause";
+	if (dormant_uart_timeout_run >= Y2_DORMANT_UART_TIMEOUT_RUN &&
+	    time_before(jiffies, READ_ONCE(dormant_uart_resume_at))) { ret = -EBUSY; goto out_idle; }
 	dormant_stage = "linux_context";
 	if (!y2_dormant_context_ready()) { ret = -EIO; goto out_idle; }
 	dormant_stage = "timer_handoff";
@@ -870,6 +903,12 @@ int y2_spm_dormant_idle(void)
 			if (dormant_uart_sleep.result)
 				dormant_stage = dormant_uart_sleep.result == -EBUSY ? "UART_BUSY" : "uart_sleep_request";
 			if (dormant_qualification) y2_pm_mark(Y2_PM_DORMANT_ABORTED, ret);
+		}
+		if (ret != -EBUSY || dormant_uart_sleep.result != -EBUSY) {
+			dormant_uart_timeout_run = 0;
+		} else if (++dormant_uart_timeout_run >= Y2_DORMANT_UART_TIMEOUT_RUN) {
+			WRITE_ONCE(dormant_uart_resume_at, jiffies + Y2_DORMANT_UART_PAUSE);
+			dormant_uart_pauses++;
 		}
 	}
 	if (!ret) {
@@ -984,9 +1023,9 @@ static ssize_t state_show(struct device *dev, struct device_attribute *attr, cha
 		spm_broken, entries, resumes, aborts, last_result, last_wake, last_ticks,
 		last_event, last_debug, last_r13, spm_read(spm_base, 0x60c), spm_read(spm_base, 0x610));
 	ret += sysfs_emit_at(buf, ret, "suspend_restore_failures=%u\n", suspend_restore_failures);
-	ret += sysfs_emit_at(buf, ret, "suspend_uart_busy=%u suspend_uart_recoveries=%u uart_busy_peri_pdn=%#x uart_busy_rx_mode=%#x uart_busy_lcr=%#x uart_busy_ier=%#x uart_busy_lsr=%#x uart_busy_dma=%#x uart_busy_sleep_en=%#x\n",
+	ret += sysfs_emit_at(buf, ret, "suspend_uart_busy=%u suspend_uart_recoveries=%u uart_busy_peri_pdn=%#x uart_busy_rx_mode=%#x uart_busy_lcr=%#x uart_busy_ier=%#x uart_busy_lsr=%#x uart_busy_dma=%#x uart_busy_sleep_en=%#x uart_busy_usb_select=%#x\n",
 		uart_busy_refusals, uart_busy_recoveries, uart_busy_pdn, uart_busy_rx_mode, uart_busy_lcr,
-		uart_busy_ier, uart_busy_lsr, uart_busy_dma, uart_busy_sleep);
+		uart_busy_ier, uart_busy_lsr, uart_busy_dma, uart_busy_sleep, uart_busy_usb_select);
 	ret += sysfs_emit_at(buf, ret, "dcm=%u dcm_result=%d golden_apply=%#x golden_entries=%u golden_pll_offs=%#x\n",
 		dcm, dcm_result, READ_ONCE(golden_apply), golden_entries, golden_pll_offs);
 	ret += sysfs_emit_at(buf, ret, "md1_gate=%u md1_result=%d md1_sta=%#x md1_regates=%u\n",
@@ -1005,9 +1044,9 @@ static ssize_t state_show(struct device *dev, struct device_attribute *attr, cha
 	 * sharing bit 0. Require the full timer horizon as well before userspace
 	 * may keep the display dark through a battery-maintenance return. */
 	ret += sysfs_emit_at(buf, ret, "system_sleep_abi=1 maintenance_seconds=%u timer_wake=%u sleep_isr=%#x cpu_wake=%#x\n",
-		Y2_SPM_MAINTENANCE_S,
+		armed_seconds,
 		!last_result && !last_debug && last_wake == 1 &&
-		last_ticks >= Y2_SPM_TIMER && !(last_sleep_isr & ISR_TWAM) && !last_cpu_wake,
+		last_ticks >= Y2_SPM_TICKS(armed_seconds) && !(last_sleep_isr & ISR_TWAM) && !last_cpu_wake,
 		last_sleep_isr, last_cpu_wake);
 	ret += sysfs_emit_at(buf, ret, "dormant_entries=%u dormant_resumes=%u dormant_aborts=%u dormant_failures=%u dormant_result=%d dormant_broken=%u\n",
 		dormant_entries, dormant_resumes, dormant_aborts, dormant_failures, dormant_result, dormant_broken);
@@ -1017,7 +1056,7 @@ static ssize_t state_show(struct device *dev, struct device_attribute *attr, cha
 	ret += sysfs_emit_at(buf, ret, "dormant_attempts=%u dormant_successes=%u dormant_residency_us=%llu dormant_restore_failures=%u dormant_budget=%d dormant_wake=%#x dormant_debug=%#x dormant_event=%#x dormant_r13=%#x pcm_words=480 pcm_origin=MT6582_d53dd75c_dpidle\n",
 		dormant_attempts, dormant_successes, dormant_residency_us, dormant_restore_failures,
 		READ_ONCE(dormant_budget), dormant_wake, dormant_debug, dormant_event, dormant_r13);
-	ret += sysfs_emit_at(buf, ret, "uart_sleep_request=%u uart_sleep_ack=%u uart_sleep_attempts=%u uart_sleep_successes=%u uart_sleep_timeouts=%u uart_sleep_restore_failures=%u uart_sleep_result=%d uart_sleep_rejection=%s uart_power_before=%#x uart_power_request=%#x uart_power_after=%#x uart_r13_before=%#x uart_r13_ack=%#x uart_request_live=%u uart_ack_live=%u\n",
+	ret += sysfs_emit_at(buf, ret, "uart_sleep_request=%u uart_sleep_ack=%u uart_sleep_attempts=%u uart_sleep_successes=%u uart_sleep_timeouts=%u uart_sleep_restore_failures=%u uart_sleep_result=%d uart_sleep_rejection=%s uart_power_before=%#x uart_power_request=%#x uart_power_after=%#x uart_r13_before=%#x uart_r13_ack=%#x uart_request_live=%u uart_ack_live=%u uart_ack_us=%u uart_ack_us_max=%u uart_slow_acks=%u uart_pauses=%u\n",
 		dormant_uart_sleep.request, dormant_uart_sleep.ack, dormant_uart_sleep.attempts,
 		dormant_uart_sleep.successes, dormant_uart_sleep.timeouts, dormant_uart_sleep.restore_failures,
 		dormant_uart_sleep.result, dormant_uart_sleep.result == -EBUSY ? "UART_BUSY" :
@@ -1025,7 +1064,9 @@ static ssize_t state_show(struct device *dev, struct device_attribute *attr, cha
 		dormant_uart_sleep.power_before, dormant_uart_sleep.power_request, dormant_uart_sleep.power_after,
 		dormant_uart_sleep.r13_before, dormant_uart_sleep.r13_ack,
 		!!(spm_read(spm_base, SPM_POWER_ON_VAL1) & R7_UART_CLK_OFF_REQ),
-		!!(spm_read(spm_base, SPM_PCM_REG13_DATA) & R13_UART_CLK_OFF_ACK));
+		!!(spm_read(spm_base, SPM_PCM_REG13_DATA) & R13_UART_CLK_OFF_ACK),
+		dormant_uart_sleep.ack_us, dormant_uart_sleep.ack_us_max, dormant_uart_sleep.slow_acks,
+		dormant_uart_pauses);
 	raw_spin_unlock_irqrestore(&spm_lock, flags);
 	return ret;
 }
@@ -1223,7 +1264,7 @@ static int y2_spm_probe(struct platform_device *pdev)
 	if (IS_ERR(spm_cache)) return PTR_ERR(spm_cache);
 	/* F47 diagnostics only; owned by 8250_mtk and pinctrl, read here (plus
 	 * UART0's sleep enable before a retry). Missing maps skip the dump. */
-	uart0_regs = devm_ioremap(&pdev->dev, 0x11002000, 0x80);
+	uart0_regs = devm_ioremap(&pdev->dev, 0x11002000, 0x94);
 	uart0_rx_mode = devm_ioremap(&pdev->dev, 0x10005750, 4); /* GPIO_MODE21: pins 105-109 */
 	ret = dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(32));
 	if (ret) return ret;

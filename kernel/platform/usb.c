@@ -9,6 +9,7 @@
 #include <linux/sysfs.h>
 #include <linux/of.h>
 #include "/project/kernel/usb/recover.h"
+#include "/project/kernel/usb/uart-switch.h"
 #include <linux/capability.h>
 #include <linux/fs.h>
 #include <linux/io.h>
@@ -128,6 +129,30 @@ static int y2_usb_read(void *context, unsigned address, unsigned width, unsigned
     *value = width == 1 ? readb(reg) : readw(reg);
     return 0;
 }
+/* F47: the preloader's UART-over-USB switch, undone at boot (usb/uart-switch.h). */
+static void __iomem *y2_uart_select;
+static struct y2_uart_switch_record y2_uart_switch;
+static unsigned y2_uart_switch_phy_read(void *context, unsigned offset)
+{
+    return readb((void __iomem *)context + offset);
+}
+static void y2_uart_switch_phy_write(void *context, unsigned offset, unsigned value)
+{
+    writeb(value, (void __iomem *)context + offset);
+}
+static unsigned y2_uart_select_read(void *context) { return readl(y2_uart_select); }
+static void y2_uart_select_write(void *context, unsigned value) { writel(value, y2_uart_select); }
+static void y2_uart_switch_boot(void __iomem *phy)
+{
+    struct y2_uart_switch_io io = { phy, y2_uart_switch_phy_read, y2_uart_switch_phy_write,
+                                    y2_uart_select_read, y2_uart_select_write };
+    y2_uart_select = ioremap(0x11002000U + Y2_UART0_USB_SELECT, 4);
+    if (!y2_uart_select) { y2_uart_switch.result = Y2_UART_SWITCH_FAILED; return; }
+    y2_uart_switch_undo(&io, &y2_uart_switch);
+    if (y2_uart_switch.result)
+        pr_warn("Y2USB preloader UART-over-USB switch undone: select=%#x phy6b=%#x phy6e=%#x result=%#x\n",
+            y2_uart_switch.select, y2_uart_switch.phy_6b, y2_uart_switch.phy_6e, y2_uart_switch.result);
+}
 static void y2_collect_usb(void)
 {
     struct y2_usb_mapping mapping = { 0 };
@@ -142,6 +167,7 @@ static void y2_collect_usb(void)
     y2_power.usb.result = -ENOMEM;
     if (mapping.mac && mapping.phy) {
         y2_usb_state_probe(&io, &y2_power);
+        y2_uart_switch_boot(mapping.phy);
         {
             struct y2_recover_io recover={io,y2_usb_recover_write,y2_usb_recover_delay};
             y2_usb_recover(&recover,&y2_power);
@@ -646,11 +672,11 @@ static u16 y2_musb_clearw(void __iomem *base,u32 offset)
 static void y2_musb_disable(struct musb *musb)
 { writel(0,musb->mregs+0xa4); }
 
-#define Y2_FIFO_ENTRIES 6
+#define Y2_FIFO_ENTRIES 8
 static const struct musb_fifo_cfg y2_fifo[Y2_FIFO_ENTRIES];
 /* The FIFO layout is the platform's validated table (y2_fifo below, declared
  * after this function): ECM plus ACM or MTP, two bulk pairs and two 16-byte
- * notification endpoints. The registers must still hold exactly what the table
+ * notification endpoints, and a third bulk pair for the SD card's drive. The registers must still hold exactly what the table
  * describes before the pull-up is raised; anything else is a terminal fault. */
 static int y2_musb_fifos(struct musb *musb)
 {
@@ -1011,16 +1037,26 @@ static const struct musb_platform_ops y2_musb_ops={
 /* Bulk FIFOs are double buffered: with a single 512-byte buffer a host OUT packet
  * is NAKed until the previous one has been read, and the host's retry cadence
  * (not the CPU) limited device receive to about 7 MB/s while the CPU idled.
- * 4192 of the controller's 8192 bytes of FIFO RAM are used. */
+ * Endpoint 5 is the SD card's drive (mass storage next to MTP and ECM; test
+ * build 289 had no endpoint for it and the gadget never bound).
+ * Every IN FIFO can carry bulk (test build 291): f_ecm's and f_mass_storage's
+ * full-speed bulk descriptors leave wMaxPacketSize 0, so epautoconf takes the
+ * first free IN endpoint whatever its FIFO and keeps that limit in the static
+ * descriptor for the rest of the boot. Booting with the drive on, ECM's bulk IN
+ * landed on endpoint 4's 16-byte FIFO, its alt setting could not be enabled and
+ * the host's cdc_ether failed with -32 (EPIPE) until the next boot. The vendor
+ * declares 16 endpoints; 7744 of the controller's 8192 bytes of FIFO RAM are
+ * used. */
 static const struct musb_fifo_cfg y2_fifo[Y2_FIFO_ENTRIES]={
     MUSB_EP_FIFO_DOUBLE(1,FIFO_TX,512),MUSB_EP_FIFO_DOUBLE(1,FIFO_RX,512),
-    MUSB_EP_FIFO_SINGLE(2,FIFO_TX,16),
+    MUSB_EP_FIFO_SINGLE(2,FIFO_TX,512),
     MUSB_EP_FIFO_DOUBLE(3,FIFO_TX,512),MUSB_EP_FIFO_DOUBLE(3,FIFO_RX,512),
-    MUSB_EP_FIFO_SINGLE(4,FIFO_TX,16),
+    MUSB_EP_FIFO_DOUBLE(4,FIFO_TX,512),
+    MUSB_EP_FIFO_DOUBLE(5,FIFO_TX,512),MUSB_EP_FIFO_DOUBLE(5,FIFO_RX,512),
 };
 static const struct musb_hdrc_config y2_musb_config={
     .fifo_cfg=y2_fifo,.fifo_cfg_size=ARRAY_SIZE(y2_fifo),.multipoint=true,
-    .num_eps=5,.ram_bits=11,.maximum_speed=USB_SPEED_HIGH,
+    .num_eps=6,.ram_bits=11,.maximum_speed=USB_SPEED_HIGH,
 };
 static const struct musb_hdrc_platform_data y2_musb_data={
     .mode=MUSB_PERIPHERAL,.config=&y2_musb_config,.platform_ops=&y2_musb_ops,
@@ -1454,9 +1490,28 @@ static ssize_t phy_savecurrent_store(struct device *dev, struct device_attribute
     return count;
 }
 static DEVICE_ATTR_RW(phy_savecurrent);
+/* F47: what the preloader handed over and what was undone; writing 1 or 0
+ * sets UART0 + 0x90 as the preloader's switch does (reproduction only). */
+static ssize_t uart_switch_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+    return sysfs_emit(buf, "inherited_select=%#x phy_6b=%#x phy_6e=%#x result=%#x select=%#x\n",
+        y2_uart_switch.select, y2_uart_switch.phy_6b, y2_uart_switch.phy_6e, y2_uart_switch.result,
+        y2_uart_select ? readl(y2_uart_select) : ~0U);
+}
+static ssize_t uart_switch_store(struct device *dev, struct device_attribute *attr,
+                                 const char *buf, size_t count)
+{
+    bool value;
+    if (!capable(CAP_SYS_ADMIN)) return -EPERM;
+    if (kstrtobool(buf, &value)) return -EINVAL;
+    if (!y2_uart_select) return -ENODEV;
+    writel(value, y2_uart_select);
+    return count;
+}
+static DEVICE_ATTR_RW(uart_switch);
 static struct attribute *y2_usb_attrs[] = { &dev_attr_status.attr, &dev_attr_rxdiag.attr,
     &dev_attr_rx_late_pio.attr, &dev_attr_rx_dma.attr, &dev_attr_rx_dma_eps.attr,
-    &dev_attr_phy_savecurrent.attr, NULL };
+    &dev_attr_phy_savecurrent.attr, &dev_attr_uart_switch.attr, NULL };
 ATTRIBUTE_GROUPS(y2_usb);
 static int y2_role_set(struct usb_role_switch *sw, enum usb_role role)
 {

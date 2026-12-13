@@ -1,5 +1,6 @@
 //! The USB service: consumer MTP + advanced ECM;
-//! Linux is the only block/filesystem owner. No block-export function is selectable. The responder
+//! Linux is the only filesystem owner, except for the SD card the owner lets a computer have as a USB drive
+//! (`disk`: unmounted first, never shared). The responder
 //! pins media roots per lifetime; mount identity changes require unbinding/stopping it before a
 //! replacement view. `service-daemon` ticks it every pass and stops it when it ends.
 // SPDX-License-Identifier: GPL-2.0-only
@@ -16,15 +17,19 @@ use serde_json::{json, Value};
 use std::{fs, path::Path, thread, time::Duration};
 use y2p_core::{py, Root};
 
+mod disk;
 mod gadget;
 mod responder;
 mod views;
 
+use self::disk::DiskRecord;
 use self::views::*;
 
 const GADGET: &str = "/sys/kernel/config/usb_gadget/y2";
 const SCHEMA: &str = "org.y2linux.usb-transfer/v1";
 const STABLE_SECONDS: f64 = 60.0;
+/// How many of the service's last decisions usb-transfer.json keeps (`changes`).
+const CHANGES: usize = 12;
 const OLD: &str = "/run/y2/old-storage";
 /// The fixed MTP storages, in their slot order (stable MTP storage IDs).
 const NAMES: [(&str, &str); 4] = [
@@ -39,9 +44,10 @@ const NAMES: [(&str, &str); 4] = [
 const SD_WINDOW_RENEW: f64 = 10.0;
 const SD_WINDOW_SECONDS: i64 = 30;
 
-/// `selection(mode)`: the gadget functions of a mode.
-fn selection(mode: &str) -> Result<&'static [&'static str], Failure> {
+/// `selection(mode, disk)`: the gadget functions of a mode (MTP with the SD card's drive or without).
+fn selection(mode: &str, disk: bool) -> Result<&'static [&'static str], Failure> {
     match mode {
+        "mtp" if disk => Ok(&["ffs.mtp", disk::FUNCTION, "ecm.usb0"]),
         "mtp" => Ok(&["ffs.mtp", "ecm.usb0"]),
         "developer" => Ok(&["acm.usb0", "ecm.usb0"]),
         _ => Err(Failure::value("unsupported_usb_mode")),
@@ -67,6 +73,18 @@ pub struct Transfer {
     /// The responder's last copy error (an errno: 28 for a copy that did not fit).
     error: Option<i64>,
     restarts: i64,
+    sd_disk: DiskRecord,
+    /// The service's last decisions, oldest first (Y2Linux #117: a connection lost while the screen
+    /// went dark left no trace of what undid it).
+    changes: Vec<Change>,
+}
+
+/// One decision of the service: when (monotonic seconds), what, and about what.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct Change {
+    at: f64,
+    event: &'static str,
+    detail: Option<String>,
 }
 
 /// What the running responder reports in /run/y2/mtp-events.json (a record of another responder
@@ -140,6 +158,19 @@ pub struct UsbService {
     boot_id: Option<Option<String>>,
     /// What starts the responder and its IPC commands.
     launch: Launch,
+    /// The gadget has the SD card's drive (`mass_storage.0`).
+    disk: bool,
+    disk_record: DiskRecord,
+    /// Why the card stays with the player until the cable is plugged in again.
+    kept: Option<&'static str>,
+    /// The first pass ended a lend the previous service left.
+    lend_recovered: bool,
+    /// The gadget being set up has the drive and is not bound yet.
+    disk_pending: bool,
+    /// A composition with the drive failed to set up or bind: plain MTP until the service restarts
+    /// (test build 289: the controller had no endpoint for it and the player had no USB at all).
+    disk_failed: bool,
+    changes: std::collections::VecDeque<Change>,
 }
 
 impl UsbService {
@@ -163,7 +194,23 @@ impl UsbService {
             sd_window: 0.0,
             boot_id: None,
             launch: process::launcher(),
+            disk: false,
+            disk_record: DiskRecord::default(),
+            kept: None,
+            lend_recovered: false,
+            disk_pending: false,
+            disk_failed: false,
+            changes: std::collections::VecDeque::new(),
         }
+    }
+
+    /// Keep one decision for `changes`; the oldest goes past `CHANGES`.
+    fn note(&mut self, event: &'static str, detail: Option<String>) {
+        let at = (self.root.clock().monotonic() * 10.0).round() / 10.0;
+        if self.changes.len() == CHANGES {
+            self.changes.pop_front();
+        }
+        self.changes.push_back(Change { at, event, detail });
     }
 
     fn child_running(&mut self) -> bool {
@@ -187,14 +234,18 @@ impl UsbService {
             reason: reason.map(str::to_owned),
             mode: self.mode,
             cable: cable.clone(),
-            functions: self.mode.map_or(Ok(&[][..]), selection)?,
+            functions: self
+                .mode
+                .map_or(Ok(&[][..]), |mode| selection(mode, self.disk))?,
             views: self.views.clone().unwrap_or_default(),
             filesystem_owner: "linux",
-            block_export: false,
+            block_export: self.disk_record.state == "Lent",
             refresh_generation: self.refresh_generation,
             active: activity.active,
             error: activity.error,
             restarts: self.failures,
+            sd_disk: self.disk_record.clone(),
+            changes: self.changes.iter().cloned().collect(),
         };
         if self.last_record.as_ref() != Some(&record) {
             atomic_json(&self.root.path("/run/y2/usb-transfer.json"), &record, false)?;
@@ -261,8 +312,15 @@ impl UsbService {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        match self.attempt(requested, &cable, &name) {
+        match self
+            .lost_bind()
+            .and_then(|()| self.attempt(requested, &cable, &name))
+        {
             Err(error) => {
+                self.note("failed", Some(error.message()));
+                if std::mem::take(&mut self.disk_pending) {
+                    self.disk_failed = true;
+                }
                 if self.stop().is_err() {
                     self.terminal = true;
                 }
@@ -287,6 +345,23 @@ impl UsbService {
         }
     }
 
+    /// The kernel can unbind the gadget behind the service (FunctionFS does when the responder's
+    /// endpoints close). Y2Linux #117: after a transfer broke, the player stayed invisible to every
+    /// computer, through cable changes, until a restart. A lost bind is a failed attempt: the gadget
+    /// and responder are set up again, within the restart budget; there is nothing left to unbind.
+    fn lost_bind(&mut self) -> Result<(), Failure> {
+        let lost = self.bound
+            && self
+                .root
+                .read(&format!("{GADGET}/UDC"))
+                .is_some_and(|udc| udc.is_empty());
+        if lost {
+            self.bound = false;
+            return Err(Failure::os_message("gadget_unbound"));
+        }
+        Ok(())
+    }
+
     /// The part of a tick whose refusal counts against the responder's restart budget.
     fn attempt(
         &mut self,
@@ -295,7 +370,7 @@ impl UsbService {
         udc: &str,
     ) -> Result<Transfer, Failure> {
         let requested_text = requested.as_str().unwrap_or_default();
-        selection(requested_text).map_err(|e| {
+        selection(requested_text, false).map_err(|e| {
             if requested.is_string() {
                 e
             } else {
@@ -307,6 +382,11 @@ impl UsbService {
         } else {
             "developer"
         };
+        // A lend that starts takes the SD view away in this same pass. A lend that fails gives the card
+        // back; it never counts against the responder (Music Transfer goes on).
+        if self.lend_pass(cable.as_deref()).is_err() {
+            self.give_up_lend();
+        }
         // Reuse validated views until identity/options change. This adds no recurring blkid
         // process, storage read, or polling wakeup.
         let root = &self.root;
@@ -318,6 +398,7 @@ impl UsbService {
                 "/run/y2/internal-media.json",
                 "/run/y2/media-mount.json",
                 "/run/y2/usb-release-sd.json",
+                "/run/y2/sd-lent.json",
             ]
             .iter()
             .map(|f| root.read(f))
@@ -347,9 +428,13 @@ impl UsbService {
         } else {
             Vec::new()
         };
+        let attached = cable.as_deref() != Some("not attached");
+        let mut disk = requested == "mtp" && media::lend::enabled(&self.root) && !self.disk_failed;
         if let Some(mode) = self.mode {
-            if requested != mode && cable.as_deref() != Some("not attached") {
+            // A connected computer keeps the composition it enumerated; a change applies unplugged.
+            if attached {
                 requested = mode;
+                disk = self.disk;
                 views = if mode == "mtp" {
                     self.cached_views.clone()
                 } else {
@@ -357,18 +442,27 @@ impl UsbService {
                 };
             }
         }
-        if self.mode != Some(requested) {
+        if self.mode != Some(requested) || self.disk != disk {
             if self.mode.is_some() {
                 self.refresh_generation = self.root.clock().monotonic_ns();
             }
-            self.setup(requested, views)?;
+            self.disk_pending = disk;
+            let detail = format!(
+                "{} to {requested}, drive {disk}",
+                self.mode.unwrap_or("none")
+            );
+            self.note("setup", Some(detail));
+            self.setup(requested, views, disk)?;
         } else if self.mode == Some("mtp")
             && self.views.as_ref() != Some(&views)
             && self.child_running()
         {
+            let paths: Vec<&str> = views.iter().map(|v| v.path).collect();
+            self.note("views", Some(paths.join(" ")));
             self.reconcile(views)?;
         }
         if self.child.is_some() && !self.child_running() {
+            self.note("responder_exited", None);
             self.stop()?;
             // A responder that served for a minute before dying is a new incident, not another step
             // toward the permanent-failure budget.
@@ -413,7 +507,9 @@ impl UsbService {
                 );
             }
             self.write("UDC", udc)?;
+            self.note("bound", Some(udc.to_owned()));
             self.bound = true;
+            self.disk_pending = false;
         }
         let activity = Activity::read(&self.root, self.child.as_ref().map(Child::pid));
         if let Some(generation) = activity.generation.filter(|g| *g > self.seen_generation) {
@@ -423,6 +519,9 @@ impl UsbService {
         let hosted = matches!(cable.as_deref(), Some("configured" | "suspended"));
         if self.previous_cable.as_deref() == Some("configured") && !hosted {
             self.refresh_generation = self.root.clock().monotonic_ns();
+        }
+        if self.previous_cable != *cable {
+            self.note("cable", cable.clone());
         }
         self.previous_cable = cable.clone();
         let mut state = match cable.as_deref() {

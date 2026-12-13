@@ -1,8 +1,8 @@
 //! `y2-platform update`: signed full-system OTA (OTA-35): check, download, install request, boot
 //! health.
 //!
-//! The small native core (`/usr/sbin/y2-update-core`, C) is the shared authentication/policy
-//! authority. It writes the RECOVERY image and the MISC request; the Y2 recovery image performs the
+//! The small native core (`/usr/sbin/y2-update-core`, C; `y1-update-core` on the Innioasis Y1) is
+//! the shared authentication/policy authority. It writes the RECOVERY image and the MISC request; the Y2 recovery image performs the
 //! offline backup/write/readback of BOOTIMG and Y2ROOT. This module never opens a block device itself.
 //! `/data/updates/state.json` is the core's journal; `download.json`, `last-check.json` and
 //! `/run/y2/update-progress.json` are this module's records, read by Reborn (`client.rs`).
@@ -47,15 +47,27 @@ pub(super) use self::check::{read_last_check, within};
 pub(crate) use self::health::ApplicationReady;
 use self::{apply::*, check::*, health::*, journal::*, source::*, staging::*};
 
-const FILES: [&str; 5] = [
+/// What a staging directory may hold (and its cleanup removes): a package, and the release index a
+/// check reads before the manifest.
+const FILES: [&str; 7] = [
     "manifest.json",
     "manifest.sig",
     "rootfs.ext4.gz",
     "bootimg.img.gz",
     "recovery.img.gz",
+    "releases.json",
+    "releases.sig",
 ];
 /// `update check/stage` while another one holds .stage.lock.
 const IN_PROGRESS: &str = "update_in_progress";
+/// `update stage --sequence N` when the channel's signed manifest names another release than the
+/// one the owner approved: nothing is downloaded and download.json offers the new release.
+const RELEASE_CHANGED: &str = "update_release_changed";
+/// `update stage --sequence N` when the signed release index lists N as withdrawn: nothing is
+/// downloaded and download.json offers the release the index offers now.
+const RELEASE_WITHDRAWN: &str = "update_release_withdrawn";
+/// The manifest a release's tag serves is not the one the signed index pins for it.
+const INDEX_MISMATCH: &str = "update_release_index_mismatch";
 const RESERVE: i128 = 96 * 1024 * 1024;
 const CHANNEL: &str = "/etc/y2linux/update-channel.json";
 /// Owner gate before the device turns off to install (decision 2026-10-15).
@@ -69,6 +81,10 @@ const LAST_CHECK: &str = "/data/updates/last-check.json";
 /// Wi-Fi needs 15-20 s to reconnect after the player wakes; a Check for Updates pressed meanwhile
 /// failed at once ("name resolution") and hid Update Now.
 const NETWORK_WAIT_S: f64 = 30.0;
+/// ntpd starts with the Wi-Fi join and the clock is TLS-ready at its first answer, about 30 s later
+/// on the player (join 18:34:47, first sync 18:35:17); until then it is the build date. A check made
+/// in that window failed at once as "Couldn't reach the update server" with the network Online.
+const CLOCK_WAIT_S: f64 = 45.0;
 const MANIFEST_ATTEMPTS: u32 = 3;
 /// The pause before another manifest attempt.
 const RETRY_PAUSE: Duration = Duration::from_secs(3);
@@ -149,8 +165,15 @@ fn shortened(text: &str, limit: usize) -> String {
     text.chars().take(limit).collect()
 }
 
-/// The routed form: `update <action> [--url URL] [--package DIR]`.
-pub fn run(root: &Root, action: &str, url: Option<&str>, package: Option<&str>) -> Outcome {
+/// The routed form: `update <action> [--url URL] [--package DIR] [--sequence N]`; `sequence` is the
+/// release a stage was approved for (Update Now passes the one the page showed).
+pub fn run(
+    root: &Root,
+    action: &str,
+    url: Option<&str>,
+    package: Option<&str>,
+    sequence: Option<i64>,
+) -> Outcome {
     let result = (|| -> Result<Value> {
         match action {
             "check" | "stage" => {
@@ -159,7 +182,9 @@ pub fn run(root: &Root, action: &str, url: Option<&str>, package: Option<&str>) 
                     None if package.is_none_or(str::is_empty) => channel_url(root)?,
                     None => None,
                 };
-                stage(root, &Player, package, url.as_deref(), action == "check")
+                let check = action == "check";
+                let approved = sequence.filter(|_| !check);
+                stage(root, &Player, package, url.as_deref(), check, approved)
             }
             "auto-check" => automatic_check(root, &Player),
             "probe-recovery" => probe(root),
@@ -244,6 +269,7 @@ mod tests {
             None,
             Some("https://updates.example/m.json"),
             true,
+            None,
         );
         assert_eq!(result.err().map(|e| e.text()).as_deref(), Some(IN_PROGRESS));
         assert_eq!(fixture.read("/data/updates/download.json"), staging);
@@ -284,6 +310,35 @@ mod tests {
             Some("update_needs_charger_or_half_battery")
         );
         assert!(fixture.calls().is_empty(), "{:?}", fixture.calls());
+    }
+
+    /// The Innioasis Y1 runs the core built for its eMMC (docs/planning/Y1-RECOVERY-PLAN.md, R4b).
+    #[test]
+    fn the_y1_asks_its_own_core() {
+        let answer = r#"{"request": null, "recovery_flag": 0}"#;
+        let fixture = Fixture::new().with_answers(vec![
+            ok(&["/usr/sbin/y1-update-core", "misc"], answer),
+            ok(&["/usr/sbin/y2-update-core", "misc"], answer),
+        ]);
+        fixture.put(
+            "/proc/device-tree/compatible",
+            "innioasis,y1\0mediatek,mt6572\0",
+        );
+        assert!(core(&fixture.root, "misc", None, 15.0).is_ok());
+        fixture.put(
+            "/proc/device-tree/compatible",
+            "innioasis,y2\0mediatek,mt6582\0",
+        );
+        assert!(core(&fixture.root, "misc", None, 15.0).is_ok());
+        let cores: Vec<String> = fixture
+            .calls()
+            .into_iter()
+            .map(|(argv, _)| argv[0].clone())
+            .collect();
+        assert_eq!(
+            cores,
+            ["/usr/sbin/y1-update-core", "/usr/sbin/y2-update-core"]
+        );
     }
 
     #[test]

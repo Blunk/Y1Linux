@@ -12,8 +12,7 @@ themselves, and an updater user is installing fresh), both ways to install from 
 Flash Tool), how it was tested, the file
 list and the disclaimer. The updater shows only the title line, What's new, Fixed, Known issues and the report link. Each
 marker sits on a line of its own with a blank line before and after. GitHub hides the comments, and an updater that
-knows the markers leaves out what is between them. `release.py publish` refuses notes without balanced markers and
-wraps the "Sources unchanged" section it adds itself.
+knows the markers leaves out what is between them. `release.py publish` refuses notes without balanced markers.
 
 ## Rules
 

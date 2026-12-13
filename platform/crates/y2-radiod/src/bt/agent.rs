@@ -1,5 +1,8 @@
 //! The pairing agent (`DisplayYesNo`): BlueZ's questions become the owner's yes/no on the screen;
-//! an unanswered one is refused after 60 s, other kinds (PIN, passkey entry) are refused at once.
+//! an unanswered one is refused after 60 s. A device that asks for a PIN (older car head units,
+//! Y2Reborn #239) gets a fresh random one that the screen shows and the owner types there; a
+//! passkey or PIN the other device shows is displayed too. Typing a code on the player
+//! (`RequestPasskey`) is not offered: those requests are refused and journaled.
 //! Pairing also needs the adapter Pairable for a bounded window (Linux strips bonding otherwise).
 //! A search for devices also makes the player visible for a while, so that a device which pairs
 //! from its own side (a car, Y2Linux #116) finds it; the owner confirms its number here as well.
@@ -28,6 +31,8 @@ pub struct Agent {
     /// A device that paired from its own side with the owner's yes: its path, when the owner said
     /// yes, and whether it is trusted yet (`Controller::adopt_welcomed`).
     welcomed: Option<(String, Instant, bool)>,
+    /// The PIN the owner is asked to type on the other device, while its question is shown.
+    pin: Option<String>,
 }
 
 impl Agent {
@@ -48,6 +53,16 @@ impl Agent {
             .as_ref()
             .map(|(_, pairing, _)| pairing.clone())
     }
+}
+
+/// A fresh 4-digit PIN from the kernel's random pool; `None` when it cannot be read (the request
+/// is refused rather than answered with a guessable code).
+fn random_pin() -> Option<String> {
+    let mut bytes = [0u8; 4];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut bytes))
+        .ok()?;
+    Some(format!("{:04}", u32::from_le_bytes(bytes) % 10_000))
 }
 
 fn rejected(message: &Message) -> Message {
@@ -106,12 +121,18 @@ impl Controller {
         let member = message.member().map(|m| m.to_string()).unwrap_or_default();
         match member.as_str() {
             "Release" | "Cancel" => {
+                self.pairing.pin = None;
                 if let Some((old, _, _)) = self.pairing.question.take() {
                     bus.send(rejected(&old));
                 }
                 bus.send(message.method_return());
             }
-            "RequestConfirmation" | "RequestAuthorization" | "AuthorizeService" => {
+            "RequestConfirmation"
+            | "RequestAuthorization"
+            | "AuthorizeService"
+            | "RequestPinCode"
+            | "DisplayPinCode"
+            | "DisplayPasskey" => {
                 let device = message
                     .read1::<dbus::Path>()
                     .map(|p| p.to_string())
@@ -127,25 +148,70 @@ impl Controller {
                     bus.send(message.method_return());
                     return;
                 }
+                // A device that shows its code again (DisplayPasskey with the digits typed so
+                // far) replaces the one shown; the answer to BlueZ is of no use to it.
+                let showing = |m: &Message| m.member().as_deref() == Some("DisplayPasskey");
+                if member == "DisplayPasskey"
+                    && self
+                        .pairing
+                        .question
+                        .as_ref()
+                        .is_some_and(|(m, _, _)| showing(m))
+                {
+                    if let Some((old, _, _)) = self.pairing.question.take() {
+                        bus.send(old.method_return());
+                    }
+                }
                 if self.pairing.question.is_some() {
                     bus.send(rejected(&message));
                     return;
                 }
-                let display = if member == "RequestConfirmation" {
-                    message
+                // Our own pairing with a PIN device (headphones) keeps being refused: a random
+                // PIN would not match its fixed one.
+                let pin = if member == "RequestPinCode" {
+                    let own = self.in_flight(|k| matches!(k, Kind::Pair(_)));
+                    match random_pin().filter(|_| !own) {
+                        Some(pin) => Some(pin),
+                        None => {
+                            self.journal
+                                .event("agent_refused", serde_json::json!({"member": member}));
+                            bus.send(rejected(&message));
+                            return;
+                        }
+                    }
+                } else {
+                    None
+                };
+                let display = match member.as_str() {
+                    "RequestConfirmation" => message
                         .read2::<dbus::Path, u32>()
                         .map(|(_, n)| format!("Confirm {n:06}"))
-                        .unwrap_or_else(|_| "Confirm pairing".into())
-                } else {
-                    "Allow audio device?".into()
+                        .unwrap_or_else(|_| "Confirm pairing".into()),
+                    "RequestPinCode" => format!("Type PIN {}", pin.as_deref().unwrap_or_default()),
+                    "DisplayPinCode" => message
+                        .read2::<dbus::Path, String>()
+                        .map(|(_, code)| format!("Type PIN {code}"))
+                        .unwrap_or_else(|_| "Type the PIN shown".into()),
+                    "DisplayPasskey" => message
+                        .read3::<dbus::Path, u32, u16>()
+                        .map(|(_, n, _)| format!("Type {n:06}"))
+                        .unwrap_or_else(|_| "Type the number shown".into()),
+                    _ => "Allow audio device?".into(),
                 };
+                self.pairing.pin = pin;
                 self.pairing.question.replace((
                     message,
                     Pairing { device, display },
                     Instant::now(),
                 ));
             }
-            _ => bus.send(rejected(&message)),
+            _ => {
+                // RequestPasskey (the owner would type the other device's digits here) and
+                // anything else: refused, and journaled so an error report shows what was asked.
+                self.journal
+                    .event("agent_refused", serde_json::json!({"member": member}));
+                bus.send(rejected(&message));
+            }
         }
     }
 
@@ -154,17 +220,22 @@ impl Controller {
         let Some((message, pairing, _)) = self.pairing.question.take() else {
             return false;
         };
+        let pin = self.pairing.pin.take();
         // A pairing this player did not start: the other device pairs from its side.
         let pairing_question = matches!(
             message.member().as_deref(),
-            Some("RequestConfirmation" | "RequestAuthorization")
+            Some("RequestConfirmation" | "RequestAuthorization" | "RequestPinCode")
         );
         if accept && pairing_question && !self.in_flight(|k| matches!(k, Kind::Pair(_))) {
             self.pairing.welcomed = Some((pairing.device, Instant::now(), false));
         }
         if let Some(bus) = &self.bus {
             bus.send(if accept {
-                message.method_return()
+                // A PIN request is answered with the PIN; everything else with a plain yes.
+                match pin {
+                    Some(pin) => message.method_return().append1(pin),
+                    None => message.method_return(),
+                }
             } else {
                 rejected(&message)
             });

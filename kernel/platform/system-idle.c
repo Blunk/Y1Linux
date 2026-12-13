@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Slow stock-topology coordinator. schedutil and cpuidle still own policy.
  * Only coordinator-owned offlines are restored; manual topology is preserved.
- * Playback/scan/transfer leases prevent parking. Input schedules an immediate
+ * Scan/transfer/interactive/heavy-playback leases prevent parking; ordinary
+ * playback (PlaybackNormal) does not once the screen is dark (workload.c). Input schedules an immediate
  * high-priority restore, a workload producer or display wake restores
  * synchronously before acknowledgement, and one second of sustained CPU
  * saturation restores with an escalating anti-oscillation hold. Parking needs
@@ -41,9 +42,38 @@ module_param(restore_count, uint, 0400);
 module_param(busy_percent, uint, 0400);
 module_param(last_error, int, 0400);
 module_param(broken, bool, 0400);
+/* F83 (Y2Reborn #262): while a CPU is parked the clock stays at or below parked_max_khz. Every
+ * OPP up to 1040 MHz runs at 1.15 V; on one parked core schedutil spent about 27 % of dark
+ * playback at 1196/1300 MHz (1.20/1.25 V), 7 % with parking off (device, 9.3.55). One second of
+ * saturation at the cap still restores the cores, and the cap goes with them. 0 turns it off;
+ * a change applies from the next park or restore. */
+static unsigned parked_max_khz = 1040000;
+module_param(parked_max_khz, uint, 0644);
+static struct cpufreq_policy *cap_policy;
+static struct freq_qos_request parked_cap;
 static unsigned now_ms(void)
 {
 	return jiffies_to_msecs(jiffies);
+}
+/* The policy's maximum follows parked_mask. The request is added at the first park (cpufreq is
+ * not up at this initcall); a failure only leaves the clock uncapped. */
+static void parked_cap_locked(void)
+{
+	unsigned cap = READ_ONCE(parked_max_khz);
+	s32 value = parked_mask && cap ? (s32)min(cap, (unsigned)FREQ_QOS_MAX_DEFAULT_VALUE) :
+					 FREQ_QOS_MAX_DEFAULT_VALUE;
+	if (cap_policy) {
+		freq_qos_update_request(&parked_cap, value);
+		return;
+	}
+	if (value == FREQ_QOS_MAX_DEFAULT_VALUE)
+		return;
+	cap_policy = cpufreq_cpu_get(0);
+	if (cap_policy && freq_qos_add_request(&cap_policy->constraints, &parked_cap,
+					       FREQ_QOS_MAX, value) < 0) {
+		cpufreq_cpu_put(cap_policy);
+		cap_policy = NULL;
+	}
 }
 /* Restores only coordinator-owned CPUs. Manual offlines are never claimed. */
 static int restore_locked(bool pressure)
@@ -64,6 +94,7 @@ static int restore_locked(bool pressure)
 		}
 	y2_idle_restored(&state, now_ms(), pressure);
 	state.parked = hweight32(parked_mask);
+	parked_cap_locked();
 	last_error = first;
 	return first;
 }
@@ -130,14 +161,15 @@ static void sample_work_fn(struct work_struct *work)
 		.online = min(num_online_cpus(), 4U),
 		.khz = cpufreq_quick_get(0),
 		.dark = y2_backlight_dark(),
-		.lease = y2_workload_active(),
+		.lease = y2_workload_parking_blocked() ? Y2_LEASE_HARD :
+			 y2_workload_playing() ? Y2_LEASE_PLAYBACK : Y2_LEASE_NONE,
 		.timer = y2_local_events_ready(),
 		.allowed = enabled && !broken && !paused && y2_normal_boot_enabled() &&
 			   !y2_cpu_safe() && !y2_idle_disabled(),
 		.demand = atomic_xchg(&demand, 0),
 	};
 	last_sample = jiffies;
-	if (in.allowed && in.dark && !in.lease && in.online == 1 && !in.demand)
+	if (in.allowed && in.dark && in.lease == Y2_LEASE_NONE && in.online == 1 && !in.demand)
 		y2_ccf_reclaim_unused();
 	if (in.demand)
 		y2_idle_wake(&state, in.now_ms);
@@ -161,6 +193,7 @@ static void sample_work_fn(struct work_struct *work)
 				parked_mask |= BIT(cpu);
 				park_count++;
 				y2_idle_parked(&state, in.now_ms);
+				parked_cap_locked();
 				if (atomic_read(&demand))
 					restore_locked(false);
 				break;

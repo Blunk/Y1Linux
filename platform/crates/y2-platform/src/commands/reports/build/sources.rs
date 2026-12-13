@@ -65,7 +65,7 @@ pub(super) const COMMANDS: [(&str, &[&str], f64, usize); 13] = [
 ];
 
 /// Files copied whole (logs keep their newest end). Globs are bounded by `Root::glob`.
-pub(super) const FILES: [&str; 68] = [
+pub(super) const FILES: [&str; 71] = [
     "/sys/fs/pstore/*",
     "/data/logs/system.log",
     "/data/logs/system.log.0",
@@ -76,6 +76,7 @@ pub(super) const FILES: [&str; 68] = [
     "/proc/cmdline",
     "/proc/meminfo",
     "/proc/vmstat",
+    "/proc/buddyinfo",
     "/proc/loadavg",
     "/proc/interrupts",
     "/proc/softirqs",
@@ -104,6 +105,7 @@ pub(super) const FILES: [&str; 68] = [
     "/sys/fs/ext4/*/first_error_time",
     "/sys/devices/platform/11200000.usb/status",
     "/sys/devices/platform/11200000.usb/rxdiag",
+    "/sys/devices/platform/11200000.usb/uart_switch",
     "/data/system/platform/boot.json",
     "/data/system/platform/previous-boot-evidence.json",
     "/data/system/platform/power-journal.jsonl",
@@ -116,6 +118,9 @@ pub(super) const FILES: [&str; 68] = [
     "/data/system/platform/panel.json",
     "/data/system/platform/sd-admissions.json",
     "/data/system/platform/sd-repair-last.json",
+    // Power plan phase 2: time and charge per state, this boot and the previous one.
+    "/data/system/platform/energy*.json",
+    "/data/system/platform/power-profile.json",
     "/data/system/platform/wifi-journal*.jsonl",
     "/data/system/platform/bluetooth-journal*.jsonl",
     "/data/system/platform/retained/*.tar",
@@ -134,7 +139,6 @@ pub(super) const FILES: [&str; 68] = [
     "/data/reborn/logs/panic-last.json",
     "/data/reborn/diagnostics/*.tar.gz",
     // (padding entries keep the array length explicit; never matched)
-    "",
     "",
 ];
 
