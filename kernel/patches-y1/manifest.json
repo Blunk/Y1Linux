@@ -553,7 +553,7 @@
     {
       "path": "drivers/bluetooth/y1-conn-hci.c",
       "source": "kernel/y1/connectivity/hci.c",
-      "sha256": "cceda8f75410a022bc265220bcf1347c0ece26fa5bf115a53e9347ca7bd79766"
+      "sha256": "414b075218b29b8182382069ba4771b4b58e18a387ddc0f328fda1c84d529b4b"
     },
     {
       "path": "drivers/bluetooth/y1-conn-fm.c",

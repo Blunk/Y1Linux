@@ -82,6 +82,26 @@ static int post_init(struct hci_dev *hdev)
 		bt_dev_warn(hdev, "page timeout unchanged (%u slots)", previous);
 	else if (previous != Y2_PAGE_TIMEOUT_SLOTS)
 		bt_dev_info(hdev, "page timeout %u -> %u slots", previous, Y2_PAGE_TIMEOUT_SLOTS);
+	/* This MT6572 controller's BR/EDR Sniff is broken (btmon on a Y1 + Trekz
+	 * Air): with a headset that role-switches the Y1 to Peripheral, the LM
+	 * enters 500 ms Sniff ~30 s after AVDTP Suspend and the link then dies
+	 * silently -- the peer's supervision timer trips, no Disconnection Complete
+	 * follows, and the next host TX returns Mode Change status LMP Response
+	 * Timeout (0x22). init3's hci_setup_link_policy_sync leaves HCI_LP_SNIFF in
+	 * the default link policy; clear it so the LM neither enters nor accepts
+	 * Sniff. Keeping hdev->link_policy in step carries the same mask onto each
+	 * new connection (conn->link_policy). Role switch (RSWITCH) stays enabled;
+	 * skip the write when the controller already reports no Sniff, so a chip
+	 * without Write Default Link Policy keeps its own policy untouched. */
+	if (hdev->link_policy & HCI_LP_SNIFF) {
+		__le16 policy = cpu_to_le16(hdev->link_policy & ~HCI_LP_SNIFF);
+		if (command(hdev, HCI_OP_WRITE_DEF_LINK_POLICY, sizeof(policy), &policy))
+			bt_dev_warn(hdev, "link policy unchanged (sniff still enabled)");
+		else {
+			hdev->link_policy &= ~HCI_LP_SNIFF;
+			bt_dev_info(hdev, "link policy sniff disabled (0x%4.4x)", hdev->link_policy);
+		}
+	}
 	return 0;
 }
 static void tx_work(struct work_struct *work)
