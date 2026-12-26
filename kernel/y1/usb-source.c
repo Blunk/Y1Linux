@@ -26,6 +26,7 @@
 #define Y1_CONFIGURED_MA 500
 
 static atomic_t y1_budget_ma = ATOMIC_INIT(0);
+static atomic_t y1_reset_seen = ATOMIC_INIT(0);
 static struct power_supply *y1_input;
 static struct usb_phy *y1_phy;
 
@@ -54,6 +55,19 @@ int y2_usb_bc11_end(bool data_source)
 
 void y2_usb_source_invalidate(void)
 {
+	atomic_set(&y1_reset_seen, 0);
+}
+
+bool y2_usb_host_reset_seen(void)
+{
+	struct usb_phy *phy = READ_ONCE(y1_phy);
+	/* MUSB drives this transceiver's OTG state to B_PERIPHERAL on a host bus
+	 * reset and to B_IDLE on disconnect (musb_gadget.c). Latch it: a reset can
+	 * pass quickly, and a PC may sit below the configured budget (the 70 mA
+	 * floor) long after it has reset the bus. A wall charger never resets. */
+	if (phy && phy->otg && READ_ONCE(phy->otg->state) == OTG_STATE_B_PERIPHERAL)
+		atomic_set(&y1_reset_seen, 1);
+	return atomic_read(&y1_reset_seen);
 }
 
 static int y1_usb_set_power(struct usb_phy *phy, unsigned int ma)

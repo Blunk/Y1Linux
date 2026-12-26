@@ -450,6 +450,14 @@ void y2_usb_source_invalidate(void)
     WRITE_ONCE(y2_usb_data_source, false);
 }
 
+/* Only the innioasis,usb-budget-source path (Y1, no BC1.1) consults this; the Y2
+ * classifies with real BC1.1 and never reaches it. A configured gadget means a
+ * host reset the bus, so report that for correctness. */
+bool y2_usb_host_reset_seen(void)
+{
+    return READ_ONCE(y2_live.configured);
+}
+
 /* The PHY registers used by BC1.1 sit behind the controller's bus clock. After a
  * cable removal the detached controller autosuspends and gates that clock, so the
  * second and later classifications read back garbage: -EIO, a latched charger

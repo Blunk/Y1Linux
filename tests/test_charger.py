@@ -26,6 +26,7 @@ FIXTURE = r'''
 typedef unsigned long long u64;
 static unsigned regs[1024], operations, fail_at, force_count, starts, adc_fail;
 static int persistent, corrupt_readback, enabled_once;
+static bool host_reset; /* live OTG B_PERIPHERAL, the budget-source PC signal */
 static u64 clock_ms;
 #define ktime_get_boottime_seconds() (clock_ms/1000)
 #define ktime_get_boottime() clock_ms
@@ -64,7 +65,7 @@ __attribute__((unused)) static void record_refusal(void *ctx,unsigned reg,unsign
 }
 static void reset(void){
  memset(regs,0,sizeof(regs));
- operations=fail_at=force_count=starts=adc_fail=0; clock_ms=10000;
+ operations=fail_at=force_count=starts=adc_fail=0; clock_ms=10000; host_reset=0;
  persistent=corrupt_readback=enabled_once=0;
  regs[0]=0x63;regs[1]=0xf2;regs[2]=0x84;regs[3]=30;regs[4]=15;
  regs[6]=1;regs[7]=5;regs[0x1a/2]=0x10;regs[0x1e/2]=1;
@@ -109,6 +110,7 @@ static int bc_comparator(int kind,int step){
 }
 static bool phy_owned;
 static int y2_usb_charge_allocation(void){return supply.budget;}
+static bool y2_usb_host_reset_seen(void){return host_reset;}
 static void y2_usb_source_invalidate(void){}
 static int y2_usb_bc11_begin(void){assert(!phy_owned);if(phy_error)return phy_error;phy_owned=true;bc_step=0;return 0;}
 static int y2_usb_bc11_end(bool data){assert(phy_owned);phy_owned=false;return 0;}
@@ -531,6 +533,32 @@ int main(void){
  assert(!y2_charger_resume(&d) && !c.irq_wake && !wake_depth);
  y2_charger_complete_pm(&d);assert(!c.paused && queued==1 && !locked);
  c.stopping=true;y2_charger_complete_pm(&d);assert(queued==1);
+}
+''')
+
+    def test_budget_source_tells_a_wall_charger_from_a_pc(self):
+        run_c(worker_fixture() + r'''
+int main(void){
+ struct y2_charger c;
+ /* Y1 budget source (no BC1.1): a source that never resets the bus within the
+  * probe window is a non-standard wall charger at the 450 mA class ceiling, not
+  * the 70 mA floor; a source that resets the bus is a PC (SDP). */
+ reset();charger(&c);c.budget_source=1;c.wall_detect_ms=3000;c.charge_ceiling_ua=450000;
+ host_reset=0;
+ /* Inside the window with no reset: undecided, inhibited, no fault. */
+ y2_charger_run(&c);assert(!c.active && !c.source_valid && !c.fault);
+ clock_ms+=1000;y2_charger_run(&c);assert(!c.active && !c.source_valid && !c.fault);
+ /* Past the window with no reset: a non-standard wall source charging at 450 mA. */
+ clock_ms+=2500;y2_charger_run(&c);
+ assert(c.source_valid && c.source==Y2_SOURCE_NONSTANDARD);
+ assert(c.active && c.charge_ua==450000 && !c.fault);
+ /* A PC resets the bus: SDP at once, 450 mA from its 500 mA budget, no wait. */
+ reset();charger(&c);c.budget_source=1;c.wall_detect_ms=3000;c.charge_ceiling_ua=450000;
+ host_reset=1;supply.budget=500000;
+ y2_charger_run(&c);
+ assert(c.source_valid && c.source==Y2_SOURCE_SDP && c.active && c.charge_ua==450000);
+ /* Unplug clears the classification; a bare charger (budget<0) starts over. */
+ regs[0]&=~0x20;clock_ms+=1000;y2_charger_run(&c);assert(!c.source_valid && !c.active);
 }
 ''')
 

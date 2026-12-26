@@ -44,7 +44,7 @@ function names INFERRED from MediaTek's reference LK). CONFIRMED unless marked.
 | **C0** | Read-only: watchdog status/mode after a key power-on, a charger power-on and a restart; whether LK's boot data survives; the quiet-system current. Logging only: the PMIC wrapper reports the register, value and old value of a refused write | one image (logging) |
 | **C0b** | Fix the latched fault from C0's log (the likely cause: read-only detector bits changing between the driver's read and the policy's re-read) | with C1 |
 | **C1** | **Charge-only mode in PID1**, before the Y2 system starts: with a charger and the battery under about 3.6 V the player stays in a small mode (no Reborn, no daemon, the backlight low, the voltage and charge state on screen, the USB gadget bound so a PC grants 450 mA); it boots the system on a centre-button hold of 2 s once three samples are at least 3.4 V; without a charger and under 3.4 V it powers off. With the daemon's critical shutdown on a charger then landing here on the next boot, the loop ends | yes |
-| **C2** | Wall chargers and power banks: BC1.1 detection (stock's method) or, first, the rule "no USB host reset within N seconds of plug-in → not a PC → 450 mA" | yes |
+| **C2** | Wall chargers and power banks: BC1.1 detection (stock's method) or, first, the rule "no USB host reset within N seconds of plug-in → not a PC → 450 mA". **C2a (the interim rule) PASS on the player 2026-12-26 (§10): a wall charger charges at 450 mA, up from the 70 mA floor. C2b (BC1.1, above 450 mA) deferred.** | yes |
 | **C3** | The loop test: the daemon with a synthetic critical policy on a charger → charge-only mode, not a loop | test |
 | **C4** | A full supervised charge: CV phase, 4.175 V termination, the timers (open since the charging plan) | test |
 
@@ -132,3 +132,39 @@ The hint says "Power": on the Y1 the centre button is the PMIC power key.
 
 **Run — PASS — 2026-11-06** (twenty-ninth boot, on the PC, entered by holding the centre button): the owner sees the
 Y2's charging screen in the charge-only mode ("works, shows nice image now while charging").
+
+## 10. C2a — the interim wall-charger rule, built — 2026-12-26
+
+The owner asked to make a wall charger charge faster than the 70 mA floor. C2a is the interim rule (no BC1.1):
+tell a PC from a dumb charger by the USB bus. A PC resets the bus within moments of plug-in (the MUSB
+transceiver's OTG state goes to `B_PERIPHERAL`); a wall charger or power bank never does. Source only; no new
+PMIC write.
+
+- **The signal.** `kernel/y1/usb-source.c` gains `y2_usb_host_reset_seen()` (declared in `kernel/platform/source.h`):
+  it latches `OTG_STATE_B_PERIPHERAL` and is cleared by `y2_usb_source_invalidate()`. The Y2's own USB driver
+  (`kernel/platform/usb.c`) implements the same symbol (its `y2_live.configured`) so the shared charger links;
+  the Y2 runs real BC1.1 and never consults it.
+- **The decision.** In `kernel/platform/mt6323-charger.c`, the `budget_source` (Y1) branch of `y2_charger_detect`
+  no longer pins every source to SDP. On a fresh source it waits up to `innioasis,wall-detect-ms` (DT, default
+  3000): a bus reset within the window → **SDP** (the existing PC path, 450 mA once configured, 70 mA until then);
+  no reset by the end of the window → **`Y2_SOURCE_NONSTANDARD`**, charged at the already-validated 450 mA class
+  ceiling instead of the 70 mA floor. Until one is decided it returns `-EAGAIN` (inhibited, retried each 1 s poll;
+  a reset also wakes the charger through the input notifier). The timer resets on unplug and on any CHRDET change.
+- **Why NONSTANDARD and why safe.** `source-policy.h` already caps the nonstandard class at 450 mA (the F38
+  decision: BC1.2 defines no capability for a source whose data lines are neither shorted nor pulled). The Y1 DT's
+  owner ceiling (`innioasis,max-charge-current-microamp = <450000>`) caps **every** class at 450 mA regardless, so
+  this reuses the exact 450 mA CC profile already qualified on the player — no current above 450 mA is reachable.
+- **Build check.** Both Y1 driver objects (`y1-usb-source.o`, `innioasis-mt6323-charger.o`) and both Y2 objects
+  (`usb.o`, `mt6323-charger.o`) compile clean through `tools/build/run.py`; `innioasis-y1.dts` builds to a DTB. The
+  `patches-y1/manifest.json` reviewed-source hashes for the three changed files were refreshed.
+- **Run — PASS — 2026-12-26** (BOOTIMG `e127da8f…`, built from `out/build` = release 9.3.70, flashed over the
+  installed rootfs). The charger log across one PC→wall session (`input=-1` means no gadget allocation):
+  - PC, host reset seen → `source=1` (SDP): `limit=70000uA` at 1.2 s (before the PC configures), then
+    `input=500000uA limit=450000uA` at 62 s once configured — the PC path is unchanged.
+  - Cable out at 196 s → `source=0` (UNKNOWN), classification cleared.
+  - Wall charger in, no bus reset, `input=-1`: after the ~3 s window `source=3` (NONSTANDARD) at
+    `limit=450000uA` (199 s). Battery `3.67 → 3.78 V` over the next two minutes at 450 mA, PMIC die 48.9 °C (below
+    the 60 °C derating trip). **A wall charger now charges at 450 mA instead of the 70 mA floor.**
+- **Open.** A power bank and PC↔wall switching without reboot were not separately logged (the PC→wall transition
+  above exercised the switch). **C2b** (real BC1.1 for CDP/DCP above 450 mA) stays deferred behind an owner-ceiling
+  rise, pending the cell charge rating — same gate as the Y2.

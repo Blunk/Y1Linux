@@ -236,9 +236,12 @@
 		};
 
 		/*
-		 * The Y2's charger with Y1 limits: no BC1.1 (every source is a PC port; 450 mA only once a
-		 * PC has configured the gadget, 70 mA otherwise); 4.175 V; PMIC die derating; the PMIC
-		 * charger watchdog. No pack temperature (BATON does not respond, charging plan section 9) and no
+		 * The Y2's charger with Y1 limits: no BC1.1. A PC resets the bus and is charged as an SDP
+		 * (450 mA once it has configured the gadget, 70 mA until then); a source that does not reset
+		 * the bus within innioasis,wall-detect-ms is a non-standard wall charger, charged at 450 mA
+		 * instead of the 70 mA floor (the owner ceiling below caps every class at 450 mA). 4.175 V;
+		 * PMIC die derating; the PMIC charger watchdog. No pack temperature (BATON does not respond,
+		 * charging plan section 9) and no
 		 * power-off-to-charger path (no innioasis,rgu: LK's charging mode is unverified on the Y1).
 		 */
 		charger {
@@ -247,6 +250,7 @@
 			io-channel-names = "battery-voltage", "baton", "isense", "pmic-temperature";
 			power-supplies = <&usb_input>;
 			innioasis,usb-budget-source;
+			innioasis,wall-detect-ms = <3000>;
 			innioasis,max-charge-current-microamp = <450000>;
 		};
 

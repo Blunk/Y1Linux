@@ -398,12 +398,12 @@
     {
       "path": "drivers/power/supply/innioasis-mt6323-charger.c",
       "source": "kernel/platform/mt6323-charger.c",
-      "sha256": "79f2a5be7cde2ea45e4054e8167ebe23ed225a62e1b30301fefce961a87a94d9"
+      "sha256": "d6f2de82f6c8f4676d7d37f7de83a4391a489777807addabc38792376ae8565c"
     },
     {
       "path": "drivers/power/supply/y1-usb-source.c",
       "source": "kernel/y1/usb-source.c",
-      "sha256": "db8b76b532e362a66e985c40d50a496a5d17f8a969ff7b70185daa67660ac899"
+      "sha256": "f8461b4ae9739adb0d1c6e511587a8f983730cb569cbeea312374707501167e1"
     },
     {
       "path": "drivers/power/supply/power-math.h",
@@ -428,7 +428,7 @@
     {
       "path": "drivers/power/supply/source.h",
       "source": "kernel/platform/source.h",
-      "sha256": "7a6def590cc0146cb37166071ce11e03b5e2418b061a3670682865756ea84bda"
+      "sha256": "b1684fcec7454f97ff315e43fc6480046c53ade8b1f7f4f2ad15a6fe31d4e83a"
     },
     {
       "path": "drivers/power/supply/charger-idle.h",
