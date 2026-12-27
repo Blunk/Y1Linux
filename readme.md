@@ -9,7 +9,7 @@ Last.fm and twenty-two skins. Once it's installed, the player updates itself ove
   <img src="docs/images/reborn-hero.png" alt="Reborn on the Y2: the Home screen, Now Playing with its progress wave, and Cover Flow" width="100%">
 </p>
 
-> **Current version: Y2Linux 1.0 Beta 9.3.72** (27 December 2026), a public beta. New: players that had stopped sleeping sleep again, installing over another firmware no longer stops at "Preparing storage", and Power Off no longer ends in restarts on some players. Beta 9.3.71 before it kept internet radio playing with the screen off.
+> **Current version: Y2Linux 1.0 Beta 9.3.73** (27 December 2026), a public beta. New: SD cards named on a Mac, damaged cards and slow cards show their music again, long audiobooks scroll smoothly, and Up Next keeps your place while you queue songs. Beta 9.3.72 before it fixed players that had stopped sleeping.
 > **[Download it from the releases page](https://github.com/SchulzCode/Y2Linux/releases/latest)** and follow the
 > [install guide](docs/INSTALL.md). It runs every day on the developer's Y2 and on many others, but it is still a
 > beta: read [Known issues](#known-issues) first.
@@ -137,16 +137,16 @@ calibration and factory partitions untouched. A Y2 with a different board, stora
 
 ## For developers
 
-| | 1.0 Beta 9.3.72 (Baseline 325) |
+| | 1.0 Beta 9.3.73 (Baseline 326) |
 | --- | --- |
-| Git tag (both repositories) | `baseline-325` (previous: `baseline-324`); the GitHub release carries the first-install images, the signed over-the-air update and the GPL sources |
-| Release / kernel | `1.0.0-beta.9.3.72` / `6.18.56-y2linux-1.0.0-beta.9.3.72` (Linux 6.18 long-term line) |
-| Root filesystem | `2026.08-platform-v1.348` (Buildroot 2026.08) |
+| Git tag (both repositories) | `baseline-326` (previous: `baseline-325`); the GitHub release carries the first-install images, the signed over-the-air update and the GPL sources |
+| Release / kernel | `1.0.0-beta.9.3.73` / `6.18.56-y2linux-1.0.0-beta.9.3.73` (Linux 6.18 long-term line) |
+| Root filesystem | `2026.08-platform-v1.349` (Buildroot 2026.08) |
 | Platform | `y2-platform` (Rust 1.99): the battery, sleep, Wi-Fi, Bluetooth, storage, update, USB and report services; no Python on the player |
-| Player | Y2Reborn 1.0.0-beta.9.3.72 (Rust 1.99, OpenGL ES on the Mali-400 GPU through DRM + Lima, FFmpeg, SQLite) |
+| Player | Y2Reborn 1.0.0-beta.9.3.73 (Rust 1.99, OpenGL ES on the Mali-400 GPU through DRM + Lima, FFmpeg, SQLite) |
 | Bluetooth codecs | SBC, AAC (fdk-aac-free) and LDAC |
 | Main components | GCC 15.3 / glibc 2.44, Mesa 26.2.4, FFmpeg 9.0.2, BlueZ 5.87, OpenSSL 4.0.3 |
-| Images built from | Y2Linux `8bad8d8e`, Y2Reborn `e6680101` ([Beta 9.3.72 report](docs/validation/Y2-LINUX-1.0-BETA-9.3.72.md); every earlier release report is listed in the [documentation catalog](docs/DOCUMENTATION_CATALOG.md)) |
+| Images built from | Y2Linux `91854a32`, Y2Reborn `59302735` ([Beta 9.3.73 report](docs/validation/Y2-LINUX-1.0-BETA-9.3.73.md); every earlier release report is listed in the [documentation catalog](docs/DOCUMENTATION_CATALOG.md)) |
 
 - **[Build from source](docs/BUILDING.md)**: host setup, the build, the first-install package and releases.
 - **[How to contribute](CONTRIBUTING.md)**: until 1.0 fixes and improvements to what is there (the
