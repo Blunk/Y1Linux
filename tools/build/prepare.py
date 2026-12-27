@@ -16,7 +16,7 @@ PROJECT = Path(__file__).resolve().parents[2]
 LOCK_PATH = PROJECT / 'tools/build/inputs.lock.json'
 # Alpine's server keeps only the newest build of each package (#196): every release also carries the
 # locked ones, in one archive named by the lock files.
-RELEASES = 'https://api.github.com/repos/SchulzCode/Y2Linux/releases?per_page=100'
+RELEASES = 'https://api.github.com/repos/Blunk/Y1Linux/releases?per_page=100'
 
 
 def sha(path):
