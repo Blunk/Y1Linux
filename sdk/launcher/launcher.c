@@ -1,4 +1,4 @@
-/* A small home: lists the programs on the player and opens them. An image without Reborn starts it.
+/* A small home: opens the programs on the player and installs those in an Apps folder. An image without Reborn starts it.
  * SPDX-License-Identifier: MIT */
 #define _GNU_SOURCE
 #include "../c/y2program.h"
@@ -10,12 +10,12 @@
 #include <unistd.h>
 
 #define ROWS 64
-typedef enum { OPEN, HOME, OFF } action;
-typedef struct { char id[64], name[64]; action does; } row;
+typedef enum { OPEN, HOME, INSTALL, OFF } action;
+typedef struct { char id[64], version[33], name[64], folder[320]; action does; } row;
 static row rows[ROWS];
 static int count;
 
-/* The text of "key" in a manifest; the platform has checked the file already. */
+/* The text of "key" in a manifest. The platform checks the file: before it copies it, and at every start. */
 static bool field(const char *text, const char *key, char *value, size_t size) {
     char quoted[32]; snprintf(quoted, sizeof(quoted), "\"%s\"", key);
     const char *at = strstr(text, quoted);
@@ -25,7 +25,16 @@ static bool field(const char *text, const char *key, char *value, size_t size) {
     memcpy(value, at, length); value[length] = 0;
     return true;
 }
-static void add(const char *path) {
+/* Whether the program is installed, and in this version. */
+static bool installed(const row *offer, bool *same) {
+    for (int i = 0; i < count; i++)
+        if (rows[i].does != INSTALL && !strcmp(rows[i].id, offer->id)) {
+            *same = !strcmp(rows[i].version, offer->version);
+            return true;
+        }
+    return false;
+}
+static void add(const char *path, bool offered) {
     static char text[16385];
     char role[16], name[64];
     const char *self = getenv("Y2_PROGRAM_ID");
@@ -35,18 +44,26 @@ static void add(const char *path) {
     fclose(file);
     row *r = &rows[count];
     if (count >= ROWS - 1 || !field(text, "id", r->id, sizeof(r->id)) || !field(text, "name", name, sizeof(name)) ||
-        !field(text, "role", role, sizeof(role)) || (self && !strcmp(self, r->id))) return;
-    r->does = strcmp(role, "home") ? OPEN : HOME;
-    snprintf(r->name, sizeof(r->name), r->does == HOME ? "Use %.50s" : "%.60s", name);
+        !field(text, "role", role, sizeof(role)) || !field(text, "version", r->version, sizeof(r->version)) || (self && !strcmp(self, r->id))) return;
+    r->does = offered ? INSTALL : strcmp(role, "home") ? OPEN : HOME;
+    const char *shown = r->does == HOME ? "Use %.50s" : "%.60s";
+    if (offered) {
+        bool same = false, update = installed(r, &same);
+        if (same || (size_t)snprintf(r->folder, sizeof(r->folder), "%.*s", (int)(strrchr(path, '/') - path), path) >=
+                        sizeof(r->folder)) return;
+        shown = update ? "Update %.50s" : "Install %.50s";
+    }
+    snprintf(r->name, sizeof(r->name), shown, name);
     count++;
 }
 static void list(void) {
-    static const char *const places[] = {"/data/apps/*/app/manifest.json", "/usr/share/y2linux/programs/*.json"};
+    static const char *const places[] = {"/data/apps/*/app/manifest.json", "/usr/share/y2linux/programs/*.json",
+                                         "/media/internal/Apps/*/manifest.json", "/media/sd/Apps/*/manifest.json"};
     count = 0;
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 4; i++) {
         glob_t found;
         if (!glob(places[i], 0, NULL, &found))
-            for (size_t k = 0; k < found.gl_pathc; k++) add(found.gl_pathv[k]);
+            for (size_t k = 0; k < found.gl_pathc; k++) add(found.gl_pathv[k], i >= 2);
         globfree(&found);
     }
     rows[count++] = (row){.name = "Power Off", .does = OFF};
@@ -57,6 +74,7 @@ static bool run(const row *r) {
     if (!child) {
         const char *platform = "/usr/sbin/y2-platform";
         if (r->does == OFF) execl(platform, platform, "shutdown", "poweroff", (char *)NULL);
+        if (r->does == INSTALL) execl(platform, platform, "app", "install", "--from", r->folder, (char *)NULL);
         execl(platform, platform, "app", r->does == HOME ? "home" : "open", "--id", r->id, (char *)NULL);
         _exit(127);
     }
@@ -92,7 +110,13 @@ int main(void) {
         if (e.kind == Y2_PRESSED && e.button == Y2_WHEEL_BACK) chosen--;
         if (chosen >= count) chosen = count - 1;
         if (chosen < 0) chosen = 0;
-        if (e.kind == Y2_PRESSED && e.button == Y2_SELECT) note = run(&rows[chosen]) ? "One moment ..." : "That did not work.";
+        if (e.kind == Y2_PRESSED && e.button == Y2_SELECT) {
+            note = "One moment ...";
+            draw(p, chosen, note);
+            bool install = rows[chosen].does == INSTALL;
+            if (!run(&rows[chosen])) note = "That did not work.";
+            else if (install) { note = "Installed."; list(); chosen = 0; }
+        }
         draw(p, chosen, note);
     }
     y2_close(p);

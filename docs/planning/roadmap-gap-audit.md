@@ -23,6 +23,9 @@ on `event0`, Power on `event1`. 9.3.73 is published and not device-tested.
 as they are. Before a release: start, sleep and wake, shutdown and update confirmation on the player with Reborn, and
 the return to Reborn from a home that fails.
 
+**Result, 2026-12-27.** All but power-off and the Back holds pass on the player with test build 328:
+[player results](PROGRAMS-PLAN.md#player-results-2026-12-27-test-builds-327-and-328-sequences-23200-and-23300).
+
 ## POWER-FINAL-06 INFRASYS power-down bring-up admission — 2026-10-09
 
 Standing milestone-boundary audit before materially changing hardware/memory scope, using real hardware

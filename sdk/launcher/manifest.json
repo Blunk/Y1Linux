@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "launcher",
   "name": "Launcher",
-  "version": "1",
+  "version": "2",
   "api": 1,
   "role": "home",
   "exec": "launcher",
