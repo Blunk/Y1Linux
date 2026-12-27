@@ -671,6 +671,30 @@ pub fn poll(
     Ok(ready as usize)
 }
 
+/// This process's own user.
+pub fn own_uid() -> io::Result<libc::uid_t> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(std::fs::metadata("/proc/self")?.uid())
+}
+
+/// The session a process is in (its leader's pid), from its stat line; `None`: it is gone.
+pub fn session_of(pid: i64) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The name in parentheses may hold anything; state, parent, group and session follow it.
+    let (_, fields) = stat.rsplit_once(')')?;
+    fields.split_ascii_whitespace().nth(3)?.parse().ok()
+}
+
+/// Whether key `code` is down now (EVIOCGKEY); `None`: not readable.
+pub fn evdev_key_down(fd: BorrowedFd<'_>, code: u16) -> Option<bool> {
+    // _IOR('E', 0x18, len); KEY_MAX 0x2ff fits in 96 bytes of key bits.
+    const KEY_BYTES: usize = 96;
+    const EVIOCGKEY: u32 = 0x8000_4518 | ((KEY_BYTES as u32) << 16);
+    let mut bits = [0u8; KEY_BYTES];
+    crate::hci::ioctl(&fd, EVIOCGKEY, &mut bits).ok()?;
+    Some(bits.get(usize::from(code / 8))? >> (code % 8) & 1 == 1)
+}
+
 /// `pidfd_open(pid, 0)`: a descriptor that stays this process even after its pid is reused.
 pub fn pidfd_open(pid: libc::pid_t) -> io::Result<OwnedFd> {
     // SAFETY: pidfd_open(2) takes a pid and flags and returns a new descriptor or -1.

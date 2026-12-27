@@ -1,8 +1,8 @@
 #!/bin/sh
-# Wait, bounded, until everything Reborn depends on is up, so that its first
+# Wait, bounded, until everything the program in front depends on is up, so that its first
 # frame is a complete system. Each real step is reported to the early splash as
 # a boot milestone. Radios are only waited for when the user has them enabled.
-# The wait never blocks boot for good: after the limit Reborn starts anyway.
+# The wait never blocks boot for good: after the limit it starts anyway.
 limit=${1:-45}
 phase=/run/reborn-splash/phase
 milestone() { [ ! -d /run/reborn-splash ] || printf '%s\n' "$1" > "$phase"; }

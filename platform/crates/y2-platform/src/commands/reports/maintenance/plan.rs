@@ -10,7 +10,7 @@ use serde::Serialize;
 use std::io::Read;
 
 fn services(scope: &str) -> Vec<String> {
-    let mut value = vec!["S90reborn", "S42y2-readiness"];
+    let mut value = vec!["S90y2-session", "S42y2-readiness"];
     if matches!(scope, "network" | "bluetooth-bonds" | "full-user") {
         value.extend(["S41y2-connectivity", "S40bluetoothd"]);
     }
@@ -30,7 +30,7 @@ fn base_name(token: &str) -> &str {
 pub(super) fn busy(root: &Root, scope: &str) -> Result<Vec<u64>, Failure> {
     let mut needles = vec![
         "reborn",
-        "reborn-supervise",
+        "session-daemon",
         "service-daemon",
         "readiness-supervise",
     ];

@@ -256,9 +256,15 @@ def check(testcase, group, name, result):
     testcase.assertEqual(differences(golden, json.loads(encode(result))), [])
 
 
+# Waits out the updater's clock wait (45 s): started first, the other cases run beside it.
+SLOW = 'update-auto-check-fails'
+
+
 def run_all(jobs, workers=None):
     """Run `jobs` ((key, function) pairs) in threads (each a subprocess on its own root); {key: result}.
     An exception is returned in place of the result."""
+    jobs = sorted(jobs, key=lambda job: job[0][-1] != SLOW)
+
     def one(job):
         try:
             return job[1]()

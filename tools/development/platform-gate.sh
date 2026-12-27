@@ -42,50 +42,73 @@ for debug in "$project/platform/target/debug" "$project/../Y2Reborn/target/debug
         rm -rf "$debug"
     fi
 done
+# Checks that do not need each other run at the same time, each with its own log; every one is waited for
+# and the first failure (in the order below) is printed.
+logs=$(mktemp -d) || exit 1
+trap 'rm -rf "$logs"' EXIT
+part() { # part NAME COMMAND…: in the background; its log and its exit status are kept
+    name=$1; shift
+    ( "$@" >"$logs/$name" 2>&1; echo $? >"$logs/$name.status" ) &
+}
+passed() { [ "$(cat "$logs/$1.status" 2>/dev/null)" = 0 ]; }
+# failed NAME [PATTERN]: the log's lines that say why, then the verdict.
+failed() {
+    wait
+    if [ -n "${2:-}" ]; then grep -E "$2" -A6 "$logs/$1" | head -40; else head -40 "$logs/$1"; fi
+    echo "GATE FAIL $1"
+    exit 1
+}
+clean_build() { # no warning and no error in what cargo prints
+    out=$("$@" 2>&1); result=$?
+    echo "$out"
+    [ "$result" = 0 ] && ! echo "$out" | grep -qE '^(warning|error)'
+}
 cd platform || exit 1
 cargo fmt
-out=$(cargo clippy --offline --locked --all-targets -q 2>&1 | grep -E '^(warning|error)' -A6)
-[ -z "$out" ] || { echo "$out" | head -30; echo "GATE FAIL clippy"; exit 1; }
+part quality python3 "$project/tools/development/code-quality.py"
+part couplings python3 "$project/tools/development/reborn-couplings.py"
+clean_build cargo clippy --offline --locked --all-targets -q >"$logs/clippy" 2>&1 || failed clippy '^(warning|error)'
 # A type check links nothing: libdbus-sys (y2-radiod) only needs pkg-config to answer for the target.
-out=$(PKG_CONFIG_ALLOW_CROSS=1 cargo check --offline --locked -q --target armv7-unknown-linux-gnueabihf 2>&1 |
-    grep -E '^(warning|error)' -A6)
-[ -z "$out" ] || { echo "$out" | head -20; echo "GATE FAIL armv7"; exit 1; }
-if ! out=$(python3 "$project/tools/development/code-quality.py" 2>&1); then
-    echo "$out" | head -30
-    echo "GATE FAIL code quality (docs/CODING-STANDARD.md; an improvement is recorded with --update)"
-    exit 1
-fi
-log=$(cargo test --offline --locked -q 2>&1)
-if echo "$log" | grep -qE 'FAILED|^error'; then
-    echo "$log" | grep -E 'FAILED|panicked|^error' -A6 | head -30
-    echo "GATE FAIL tests"
-    exit 1
-fi
-cargo build --offline --locked -q || exit 1
+PKG_CONFIG_ALLOW_CROSS=1 clean_build cargo check --offline --locked -q --target armv7-unknown-linux-gnueabihf \
+    >"$logs/armv7" 2>&1 || failed armv7 '^(warning|error)'
+# The binary first: the golden suites below run it beside cargo's own tests.
+cargo build --offline --locked -q || { echo "GATE FAIL build"; exit 1; }
+part tests cargo test --offline --locked -q
 if [ -z "$baseline" ]; then
     cd "$project" || exit 1
-    log=$(Y2_PLATFORM_RUST="$project/platform/target/debug/y2-platform" PYTHONPATH=.:tests python3 -m unittest \
-        tests.test_platform_differential tests.test_platform_devices tests.test_platform_reports \
-        tests.test_platform_observation tests.test_platform_suspend tests.test_platform_power_rpc 2>&1)
-    if ! echo "$log" | tail -1 | grep -q '^OK'; then
-        echo "$log" | grep -E '^(FAIL|ERROR)' | head -20
-        echo "GATE FAIL goldens"
-        exit 1
-    fi
-    python3 tools/development/record-compat.py || { echo "GATE FAIL /data records"; exit 1; }
+    suites="differential devices reports observation suspend power_rpc"
+    for suite in $suites; do
+        part "goldens-$suite" env Y2_PLATFORM_RUST="$project/platform/target/debug/y2-platform" PYTHONPATH=.:tests \
+            python3 -m unittest "tests.test_platform_$suite"
+    done
+    part records python3 tools/development/record-compat.py
     reborn="$project/../Y2Reborn"
+    reborn_contract() {
+        python3 tools/development/reborn-contract.py "$reborn" >/dev/null || return 1
+        cd "$reborn" && cargo test --offline -q -p reborn-platform reborn_reads_the_platform
+    }
+    [ ! -d "$reborn" ] || part contract reborn_contract
+fi
+wait
+passed quality || { head -30 "$logs/quality"
+    echo "GATE FAIL code quality (docs/CODING-STANDARD.md; an improvement is recorded with --update)"; exit 1; }
+passed couplings || failed couplings
+passed tests || failed tests 'FAILED|panicked|^error'
+if [ -z "$baseline" ]; then
+    for suite in $suites; do
+        passed "goldens-$suite" && tail -1 "$logs/goldens-$suite" | grep -q '^OK' ||
+            failed "goldens-$suite" '^(FAIL|ERROR)'
+    done
+    cat "$logs/records"
+    passed records || { echo "GATE FAIL /data records"; exit 1; }
     if [ -d "$reborn" ]; then
-        python3 tools/development/reborn-contract.py "$reborn" >/dev/null || exit 1
-        out=$(cd "$reborn" && cargo test --offline -q -p reborn-platform reborn_reads_the_platform 2>&1)
-        if ! echo "$out" | grep -q 'test result: ok. 1 passed'; then
-            echo "$out" | grep -A40 'differences:' | head -60
-            echo "GATE FAIL Reborn contract"
-            exit 1
-        fi
+        passed contract && grep -q 'test result: ok. 1 passed' "$logs/contract" ||
+            failed contract 'differences:|^error'
     fi
     echo "GATE OK"
     exit 0
 fi
+cd "$project/platform" || exit 1
 now="$baseline.now"
 rm -rf "$now"
 python3 "$project/tools/development/platform-raw-goldens.py" target/debug/y2-platform "$now" >/dev/null 2>&1 || {

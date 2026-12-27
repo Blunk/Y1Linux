@@ -135,11 +135,10 @@ pub(super) const FILES: [&str; 71] = [
     "/data/bluetooth/radiod.json",
     "/data/network/enabled",
     "/data/network/power-save.json",
+    "/data/logs/session/*",
     "/data/reborn/logs/*.jsonl",
     "/data/reborn/logs/panic-last.json",
     "/data/reborn/diagnostics/*.tar.gz",
-    // (padding entries keep the array length explicit; never matched)
-    "",
 ];
 
 /// Never read into a report, even if a glob above ever matched them.

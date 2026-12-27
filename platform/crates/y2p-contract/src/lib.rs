@@ -13,6 +13,7 @@
 pub mod lenient;
 pub mod network;
 pub mod power;
+pub mod programs;
 pub mod radio;
 pub mod radiod;
 pub mod reports;
@@ -33,6 +34,8 @@ pub mod schema {
     pub const SLEEP: &str = "org.y2linux.sleep/v1";
     pub const ERROR: &str = "org.y2linux.error/v1";
     pub const CODEC_SETTINGS: &str = "org.y2linux.codec-settings/v1";
+    /// What `y2-platform app …` answers ([`crate::programs`]).
+    pub const PROGRAMS: &str = "org.y2linux.programs/v1";
     /// The USB file-transfer receipt (`usb.py`), read by Reborn after an MTP session.
     pub const USB_TRANSFER: &str = "org.y2linux.usb-transfer/v1";
 }

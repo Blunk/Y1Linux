@@ -1,5 +1,28 @@
 # Roadmap gap audit
 
+## Programs: Reborn separated from the platform — admission, 2026-12-27
+
+**Boundary.** Production scope: replacement front ends and installed apps move from "After 1.0" into the platform
+(owner decision, 2026-12-27; Y2Linux #189, #183, Y2Reborn #260). No memory layout, kernel, partition or `/data`
+schema change. Plan: [PROGRAMS-PLAN.md](PROGRAMS-PLAN.md).
+
+**Evidence.** Owner's player, read over SSH on 2026-12-27: release 1.0.0-beta.9.3.72 (sequence 23000), update state
+Acknowledged; root 325 MB free, `/data` 341 MB free of 770 MB, mounted `nosuid,nodev` (programs can run there);
+`/media/internal` and `/media/sd` are `noexec`; `/data/apps` exists since the first data layout and is empty; Back is
+on `event0`, Power on `event1`. 9.3.73 is published and not device-tested.
+
+| Area | Before | Plan |
+|---|---|---|
+| Who is in front | `/run/reborn/*.pid` and `/usr/bin/reborn` by name | `/run/y2/front.json`, written by `session-daemon` |
+| Sleep, shutdown, update health | Reborn's socket and process only | whichever program is in front |
+| Start and restart | `reborn-supervise` (shell) | `y2-platform session-daemon`, same budget and failure screen |
+| Other programs | none | installed from storage, opened from the home, or chosen as the home |
+| Image without Reborn | not possible | builds and starts with a small launcher |
+
+**Gate decision.** Source work, offline qualification and tests on the owner's player are admitted. Milestones stay
+as they are. Before a release: start, sleep and wake, shutdown and update confirmation on the player with Reborn, and
+the return to Reborn from a home that fails.
+
 ## POWER-FINAL-06 INFRASYS power-down bring-up admission — 2026-10-09
 
 Standing milestone-boundary audit before materially changing hardware/memory scope, using real hardware

@@ -213,7 +213,7 @@ def build_userspace(PROJECT,out,source,run,public=False):
     except (OSError,ValueError): previous={}
     stale=[name for name,key in inputs.items() if previous.get(name)!=key or not any((out/'buildroot/build').glob(name+'-*'))]
     stamp.unlink(missing_ok=True) # A failed build below must not look current.
-    rebuild=['y2-connectivity','y2-gpu-check','y2-update','y2-mtp',*stale]
+    rebuild=['y2-session','y2-connectivity','y2-gpu-check','y2-update','y2-mtp',*stale]
     if ppd and (out/'buildroot/build').is_dir():
         # Each package's view holds copies of its dependencies: a rebuilt
         # package must also rebuild everything that depends on it.
@@ -254,10 +254,9 @@ def expensive_package_inputs(PROJECT,out,public):
     def key(*parts):
         return hashlib.sha256('\n'.join([*common,*parts]).encode()).hexdigest()
     return {
-        # REBORN_BUILD_ID is the Reborn commit; reborn-splash.c and the
-        # package's install files live in this repository.
-        'reborn':key(git(REBORN,'HEAD'),git(PROJECT,'HEAD:buildroot/package/reborn'),
-                     git(PROJECT,'HEAD:tools/graphics/reborn-splash.c')),
+        # REBORN_BUILD_ID is the Reborn commit; the package's install files
+        # live in this repository.
+        'reborn':key(git(REBORN,'HEAD'),git(PROJECT,'HEAD:buildroot/package/reborn')),
         'fdk-aac':key(variant),
         'bluez-alsa':key(variant,git(PROJECT,'HEAD:buildroot/patches/bluez-alsa')),
         # Buildroot's stamps do not see a changed component list (the

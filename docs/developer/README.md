@@ -1,9 +1,8 @@
 # Developing for Y2Linux
 
-Status: preliminary developer documentation, 2026-11-29. A separately
-distributed SDK, third-party permission policy, application installer and
-application lifecycle are not yet established. This guide describes existing
-interfaces and the proposed direction, not a new supported plugin API.
+Status: 2026-12-27. **[Writing a program for Y2Linux](PROGRAMS.md)** covers apps and homes: the SDK, the
+manifest, installing, starting and ending. Programs run as root; there is no permission system. This page
+describes the platform's other interfaces.
 
 ## Start here
 

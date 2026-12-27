@@ -363,7 +363,8 @@ def validate_rootfs(out,build,m):
             require(not any(n=='usr/bin/python3' or n.startswith(('usr/lib/python3','usr/lib/libpython3','usr/lib/y2-platform'))
                             for n in members),'no Python in the root filesystem')
             for name in ('etc/y2linux/capabilities.json','etc/y2linux/update-trust.json','etc/y2linux/update-compat.json',
-                         'etc/y2linux/bluetooth-codecs.json','usr/libexec/reborn-boot-services'):
+                         'etc/y2linux/bluetooth-codecs.json','usr/libexec/y2-boot-services','etc/init.d/S90y2-session',
+                         'usr/share/y2linux/programs/reborn.json'):
                 require(run('debugfs','-R','cat /'+name,str(out/'Y2ROOT.img'))==read(name),'platform contract ext4/tar agreement '+name)
             codec_inventory = json.loads(read('etc/y2linux/bluetooth-codecs.json'))
             # Historical SBC-only fallback images predate explicit codec
