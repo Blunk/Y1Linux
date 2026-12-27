@@ -317,7 +317,7 @@ impl<'s> Running<'s> {
             Request::SleepRestore { id, dark } => {
                 let act = self.policy.as_mut().and_then(|p| p.woke(dark, now));
                 let lit = self.policy.as_ref().is_some_and(Policy::lit);
-                let answer = json!({"sleep_ready": false, "screen_off": !lit});
+                let answer = json!({"sleep_ready": true, "screen_off": !lit});
                 self.session.server.result(client, &id, Ok(answer));
                 return act.and_then(|act| self.act(act));
             }

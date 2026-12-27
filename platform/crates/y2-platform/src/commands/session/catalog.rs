@@ -10,6 +10,8 @@ use y2p_core::Root;
 const IMAGE: &str = "/usr/share/y2linux/programs";
 pub const APPS: &str = "/data/apps";
 pub const HOME: &str = "/data/system/platform/home.json";
+/// Each program's own folder of logs, and the session's.
+pub const LOGS: &str = "/data/logs/session";
 pub const LAST_FAILURE: &str = "/data/system/platform/program-last.json";
 /// Where a program ready to install lies.
 const OFFERS: [(Place, &str); 2] = [
@@ -61,7 +63,7 @@ impl Entry {
         self.manifest
             .logs
             .clone()
-            .unwrap_or_else(|| format!("/data/logs/session/{}", self.id()))
+            .unwrap_or_else(|| format!("{LOGS}/{}", self.id()))
     }
 
     pub fn is_home(&self) -> bool {
@@ -273,6 +275,6 @@ pub fn list(root: &Root) -> Programs {
     }
 }
 
-fn last_failure(root: &Root) -> Option<LastFailure> {
+pub fn last_failure(root: &Root) -> Option<LastFailure> {
     serde_json::from_value(root.json(LAST_FAILURE)?).ok()
 }

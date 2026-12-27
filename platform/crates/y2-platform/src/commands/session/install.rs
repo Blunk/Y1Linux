@@ -2,7 +2,7 @@
 //! renamed into it, so a full disk or a power cut leaves the old version or none, never half of one.
 // SPDX-License-Identifier: GPL-2.0-only
 use super::{
-    catalog::{self, APPS, HOME},
+    catalog::{self, APPS, HOME, LAST_FAILURE, LOGS},
     Reason,
 };
 use crate::reply::{atomic_json, private_directory};
@@ -221,6 +221,10 @@ pub fn remove(root: &Root, id: &str) -> Result<(), Reason> {
     let gone = root.path(&format!("{APPS}/.removed-{id}"));
     clear(&gone)?;
     fs::rename(root.path(&place), &gone).map_err(failed("remove_failed"))?;
+    clear(&root.path(&format!("{LOGS}/{id}")))?;
+    if catalog::last_failure(root).is_some_and(|last| last.id == id) {
+        clear(&root.path(LAST_FAILURE))?;
+    }
     clear(&gone)
 }
 

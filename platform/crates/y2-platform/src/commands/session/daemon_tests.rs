@@ -233,10 +233,12 @@ for line in s.makefile():
             == json!({"sleep_ready": true, "screen_off": true})
     });
     let dark = player.platform("sleep_restore", true);
-    assert_eq!(dark["result"]["screen_off"], json!(true));
+    // The sleep receipt calls a wake without `sleep_ready` a failed one.
+    let answer = |off: bool| json!({"sleep_ready": true, "screen_off": off});
+    assert_eq!(dark["result"], answer(true));
     assert_eq!(player.count(r#"{"event":"screen_on"}"#), 0);
     let lit = player.platform("sleep_restore", false);
-    assert_eq!(lit["result"]["screen_off"], json!(false));
+    assert_eq!(lit["result"], answer(false));
     player.wait("lit again", |p| p.count(r#"{"event":"screen_on"}"#) == 1);
     player.wait("light on", |p| p.fixture.read(light) == "0\n");
     player.stop().unwrap();
@@ -420,7 +422,16 @@ fn a_program_is_checked_before_it_is_copied() {
         install::choose_home(root, "tool").unwrap_err(),
         "not_a_home"
     );
+    let failure = "/data/system/platform/program-last.json";
+    let last = json!({"schema": 1, "id": "tool", "name": "Tool", "reason": "exited",
+        "status": 3, "home_replaced": false});
+    player.fixture.put_json(failure, &last);
+    player
+        .fixture
+        .put("/data/logs/session/tool/startup-last.jsonl", "");
     install::remove(root, "tool").unwrap();
-    assert!(!player.fixture.exists("/data/apps/tool"));
+    for gone in ["/data/apps/tool", "/data/logs/session/tool", failure] {
+        assert!(!player.fixture.exists(gone), "{gone}");
+    }
     assert_eq!(install::remove(root, "tool").unwrap_err(), "not_installed");
 }

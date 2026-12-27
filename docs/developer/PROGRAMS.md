@@ -105,6 +105,11 @@ update always confirms itself with Reborn first. No program can lock its owner o
 
 ## An image without Reborn
 
-Turn `BR2_PACKAGE_REBORN` off in the [production configuration](../../buildroot/configs/y2_production_defconfig): the
-launcher (`BR2_PACKAGE_Y2_HOME`) takes its place as the only home. To ship your own home, install it with a file in
+```sh
+python3 tools/production/build.py --without-reborn --public --output out/platform-build
+```
+
+builds the platform alone, without a Y2Reborn checkout beside it: the launcher (`BR2_PACKAGE_Y2_HOME`) takes Reborn's
+place as the only home. `release.py` and its signed packages are the Reborn edition; another edition signs its own.
+To ship your own home, install it with a file in
 `/usr/share/y2linux/programs/` that says `"default": true`.
