@@ -76,10 +76,21 @@ const FAT_LINES: &[(Option<&str>, &str)] = &[
         Some("label_mismatch"),
         r"Label in boot sector is '.*', but there is no volume label in root directory\.",
     ),
-    (Some("label_mismatch"), r"Auto-removing label from boot sector\."),
+    // One with invalid characters there (report e568198f).
     (
         Some("label_mismatch"),
-        r"There is no label in boot sector, but there is volume label '.*' stored in root directory\.",
+        r"Label '.*' stored in boot sector is not valid\.",
+    ),
+    (
+        Some("label_mismatch"),
+        r"Auto-removing label from boot sector\.",
+    ),
+    (
+        Some("label_mismatch"),
+        concat!(
+            r"There is no label in boot sector, ",
+            r"but there is volume label '.*' stored in root directory\."
+        ),
     ),
     (
         Some("lost_clusters"),
