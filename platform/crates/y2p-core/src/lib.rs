@@ -16,6 +16,7 @@ pub mod mounts;
 pub mod observation_support;
 pub mod os_text;
 pub mod paths;
+pub mod player;
 pub mod power_charger;
 pub mod power_journal;
 pub mod power_text;
