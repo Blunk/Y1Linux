@@ -544,3 +544,6 @@ A Y1 release is named after the Y2 release it is built on: `y1` rebased on upstr
    and GitHub's latest skips pre-releases. It checks that latest serves the new manifest. Source archives
    already attached to an earlier Y1Linux release are linked instead of uploaded again.
    The text: the draft with VERSION and SEQUENCE filled in.
+   **For testers** (owner, 2026-12-27): `--prerelease` makes a GitHub pre-release instead. Latest stays where it is, no
+   release index is written and nothing is pruned, so no player is offered it; testers write its images with
+   mtkclient. The next release for everybody needs a higher sequence.

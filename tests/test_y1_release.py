@@ -107,8 +107,8 @@ class Y1Release(unittest.TestCase):
         body = text[text.index('def publish('):text.index('def main(')]
         self.assertIn("summary.get('tag', f'baseline-{args.label}')", body)
         self.assertIn("git(repo, 'branch', '--show-current')", body)
-        self.assertIn("'--latest'", body)
-        self.assertNotIn('--prerelease', body)
+        # Latest unless a pre-release was asked for (tests.test_release_tool covers that one).
+        self.assertIn("('--prerelease', '--latest=false') if args.prerelease else ('--latest',)", body)
 
 
 if __name__ == '__main__':
