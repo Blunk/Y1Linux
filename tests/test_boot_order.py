@@ -227,7 +227,7 @@ class BootOrder(unittest.TestCase):
         # probed again before a boot rescues for a missing root.
         self.assertIn('[ -n "$datadev" ] && [ -n "$rootdev" ] && break', loop)
         self.assertIn('[ "$alone" -lt 20 ] || break', loop)
-        tail = init[init.index('[ -n "$datadev" ] || rescue'):init.index("rescue 'missing/invalid internal Y2ROOT'")]
+        tail = init[init.index('[ -n "$datadev" ] || rescue'):init.index("rescue s1 'missing/invalid internal Y2ROOT'")]
         self.assertEqual(tail.count('y2_find_partition Y2ROOT'), 1)
 
 

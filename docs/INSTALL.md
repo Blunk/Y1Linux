@@ -104,15 +104,27 @@ across every update. How that works: [Recovery and updates](RECOVERY-AND-UPDATES
 
 ## First boot
 
-The first boot creates the data folders, so it takes a little longer than later boots. If it
-stops in the **rescue** screen, the screen shows the reason (for example, the root or data
-partition was not found). Turn the player off with a long Power press and check the flashed
-rows. Nothing is written automatically in rescue.
+The first boot creates the data folders, so it takes a little longer than later boots.
 
-If the screen says **Couldn't Start**, the player itself started but Reborn did not. From the
-release after Beta 8.35 the player then saves an error report: connect it to a computer and
-send the file from *Internal Storage* (or the SD card) → `Error Reports` with your
-[issue](https://github.com/SchulzCode/Y2Linux/issues). It holds the reason Reborn failed.
+If the screen says **Couldn't Start**, the small line at the bottom says why, with a code
+(since Beta 9.3.71). Please put the code in your
+[issue](https://github.com/SchulzCode/Y2Linux/issues):
+
+| Line | What stopped | What to try |
+| --- | --- | --- |
+| STORAGE NOT FOUND (S1) | the system or data partition is not where the install puts it | install again, with all four rows (BOOTIMG, RECOVERY, ANDROID, USRDATA) |
+| PLAYER DATA DAMAGED (S2) | the data partition (settings, library, Wi-Fi) is damaged or from another version | a fresh install that also writes USRDATA (your music stays) |
+| SYSTEM FILES DAMAGED (S3) | the system partition is damaged or from another version | install again |
+| UPDATE UNFINISHED (U1) | an update did not finish and could not be undone | install again; tell us which update it was |
+| STARTUP ERROR (B1) | another early start step failed | hold Power for 10 seconds and turn it on again; if it stays, install again |
+| START TOOK TOO LONG (T1) | the start stopped making progress for a minute | hold Power for 10 seconds and turn it on again |
+| REBORN DIDN'T START (R1) | the system started, the Reborn player did not | see below |
+
+S1, S2, S3, U1 and B1 stop before the player can save an error report, so the code is all we
+get; nothing is written or formatted in that state. With **R1** the player saves an error
+report (from the release after Beta 8.35): connect it to a computer and send the file from
+*Internal Storage* (or the SD card) → `Error Reports` with your issue. It holds the reason
+Reborn failed.
 
 ## Developers: SSH over USB
 

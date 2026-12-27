@@ -206,7 +206,16 @@ int main(int argc,char **argv) {
         known = tokens | set(layout['failure_tokens'])
         # Stages the splash does not show: before it exists.
         self.assertEqual(stages - known, {'initramfs'})
-        self.assertIn('rescue', stages)
+        # Each rescue reports its kind as rescue_<code>, and each kind has a reason line (#187).
+        self.assertIn('y2_stage "rescue_$code"', init)
+        codes = set(re.findall(r"rescue (\w\d) '", init)) | {'s2', 's3'}  # the fsck picks s2/s3
+        self.assertEqual(codes, {'s1', 's2', 's3', 'u1', 'b1'})
+        reasons = {f['token']: f['reason'] for f in layout['failures']}
+        for code in codes:
+            self.assertIn(f'rescue_{code}', layout['failure_tokens'])
+            self.assertTrue(reasons[f'rescue_{code}'].endswith(f'({code.upper()})'), code)
+        self.assertEqual(re.findall(r"\brescue '", init.split('rescue() {')[1]), [],
+                         'every rescue names its code')
         overlay = ROOT / 'buildroot/board/y2/production-overlay'
         rcs = set(re.findall(r'milestone=(\w+)', (overlay / 'etc/init.d/rcS').read_text()))
         gate = set(re.findall(r'\bmilestone ([a-z][a-z_]*)', (overlay / 'usr/libexec/y2/boot-gate').read_text()))
@@ -214,8 +223,9 @@ int main(int argc,char **argv) {
         # The storage setup's media_setup milestones (both directions): platform/crates/y2-platform/src/
         # commands/boot_tests.rs every_milestone_a_producer_reports_is_in_the_table.
         media = {t for t in tokens if re.fullmatch(r'media_setup(_\d+)?', t)}
-        # Reborn's start-up: main.rs and its main loop (main_loop.rs reports `ready` since the 9.1 refactor).
-        main = ''.join((REBORN / 'app/reborn/src' / f).read_text() for f in ('main.rs', 'main_loop.rs'))
+        # Reborn's start-up: main.rs and its main loop (main_loop/render.rs reports `ready`).
+        main = ''.join((REBORN / 'app/reborn/src' / f).read_text()
+                       for f in ('main.rs', 'main_loop.rs', 'main_loop/render.rs'))
         reported = set(re.findall(r'startup_phase\(&log, process_started, "(\w+)"\)', main))
         self.assertEqual(reported - tokens, set(), 'Reborn reports a milestone the splash does not know')
         self.assertIn('boot_milestone("ready")', main)
@@ -279,7 +289,27 @@ int main(int argc,char **argv) {
         if not reference.exists():
             self.skipTest('Reborn v2 preview not present')
         from PIL import Image
-        self.assertEqual(self.picture('failure').tobytes(), Image.open(reference).convert('RGB').tobytes())
+        self.assertEqual(self.picture('failure', 'rescue_s1').tobytes(),
+                         Image.open(reference).convert('RGB').tobytes())
+
+    def test_failure_screen_names_why_with_a_code(self):
+        layout = self.layout()
+        plain = self.picture('failure', 'rescue').tobytes()
+        seen = {plain}
+        for f in layout['failures']:
+            own = f['token'] in ('timeout', 'reborn')
+            picture = self.picture('failure', f['token']).tobytes()
+            if f['reason']:
+                self.assertNotIn(picture, seen, f"{f['token']} draws its own reason line")
+                seen.add(picture)
+            else:
+                self.assertEqual(picture, plain)
+            self.assertEqual(own, f['token'] not in layout['failure_tokens'])
+        # A rescue reported after the timeout shows its own reason; a second one never replaces the first.
+        self.assertEqual(self.picture('failure', 'timeout', 'rescue_s2').tobytes(),
+                         self.picture('failure', 'rescue_s2').tobytes())
+        self.assertEqual(self.picture('failure', 'rescue_s1', 'rescue_u1').tobytes(),
+                         self.picture('failure', 'rescue_s1').tobytes())
 
     def test_subpixel_leading_edge_is_a_blend_and_nothing_else_changes(self):
         layout = self.layout()
@@ -349,7 +379,7 @@ int main(int argc,char **argv) {
         other = tempfile.TemporaryDirectory(prefix='rs-')
         self.addCleanup(other.cleanup)
         root = Path(other.name)
-        (root / 'phase').write_text('rescue\n')
+        (root / 'phase').write_text('rescue_s1\n')
         process = subprocess.Popen([str(self.binary), '--test', str(root), str(root / 'control.sock')])
         def stop():
             process.terminate()

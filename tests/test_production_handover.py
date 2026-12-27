@@ -258,7 +258,7 @@ exit 0
         self.assertEqual(result.returncode,99,result.stderr)
         for name in ('dev','tmp','run','sys','proc'):
             self.assertIn('mount --move /newroot/'+name+' /'+name,events)
-        self.assertIn('RESCUE switch_root exec failed',events)
+        self.assertIn('RESCUE b1 switch_root exec failed',events)
         self.assertNotIn('BUILDROOT INIT',events)
 
 
