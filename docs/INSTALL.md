@@ -108,7 +108,7 @@ across every update. How that works: [Recovery and updates](RECOVERY-AND-UPDATES
 The first boot creates the data folders, so it takes a little longer than later boots.
 
 If the screen says **Couldn't Start**, the small line at the bottom says why, with a code
-(since Beta 9.3.71). Please put the code in your
+(since Beta 9.3.72). Please put the code in your
 [issue](https://github.com/SchulzCode/Y2Linux/issues):
 
 | Line | What stopped | What to try |
