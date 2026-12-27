@@ -60,9 +60,9 @@ An image without Reborn starts, draws, sleeps, shuts down and confirms an update
 | App: offer, install, open, wheel, screen off and on, close, remove | Works; drawn 1.6 s after Open, Reborn back 1.8 s after Close |
 | Launcher as the home | Starts with the player (first frame 7.5 s), opens apps, installs from Apps, gives the player back to Reborn |
 | Sleep and wake (RTC, 20-23 s) | `restored` with the launcher and with Reborn. 327 reported a failed wake for the launcher; fixed in 328 |
+| Holding Back (by the owner, by hand) | Leaves an app; held while the player starts, it starts Reborn |
 | A home that crashes | Three tries, then Reborn, with the reason in `app list` |
 | The platform alone (`build.py --without-reborn`) | Builds without a Y2Reborn checkout; its files are 328's less Reborn's. Its launcher ran on 328 with Reborn's files and data hidden |
 
-Not checked on the player: holding Back (the button driver ends an injected hold after 24 ms, so it needs a finger),
-at the start and in an app; power-off from the launcher; installing the image without Reborn and its own update check;
+Not checked on the player: power-off from the launcher; installing the image without Reborn and its own update check;
 a home that never draws (host test only).
