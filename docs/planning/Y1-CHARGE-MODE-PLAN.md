@@ -44,7 +44,7 @@ function names INFERRED from MediaTek's reference LK). CONFIRMED unless marked.
 | **C0** | Read-only: watchdog status/mode after a key power-on, a charger power-on and a restart; whether LK's boot data survives; the quiet-system current. Logging only: the PMIC wrapper reports the register, value and old value of a refused write | one image (logging) |
 | **C0b** | Fix the latched fault from C0's log (the likely cause: read-only detector bits changing between the driver's read and the policy's re-read) | with C1 |
 | **C1** | **Charge-only mode in PID1**, before the Y2 system starts: with a charger and the battery under about 3.6 V the player stays in a small mode (no Reborn, no daemon, the backlight low, the voltage and charge state on screen, the USB gadget bound so a PC grants 450 mA); it boots the system on a centre-button hold of 2 s once three samples are at least 3.4 V; without a charger and under 3.4 V it powers off. With the daemon's critical shutdown on a charger then landing here on the next boot, the loop ends | yes |
-| **C2** | Wall chargers and power banks: BC1.1 detection (stock's method) or, first, the rule "no USB host reset within N seconds of plug-in → not a PC → 450 mA". **C2a (the interim rule) PASS on the player 2026-12-26 (§10): a wall charger charges at 450 mA, up from the 70 mA floor. C2b (BC1.1, above 450 mA) deferred.** | yes |
+| **C2** | Wall chargers and power banks: BC1.1 detection (stock's method) or, first, the rule "no USB host reset within N seconds of plug-in → not a PC → 450 mA". **C2a (the interim rule) PASS on the player 2026-12-26 (§10): a wall charger charges at 450 mA, up from the 70 mA floor. C2b (BC1.1, up to 1000 mA) built 2026-12-27 (§11), device run owed.** | yes |
 | **C3** | The loop test: the daemon with a synthetic critical policy on a charger → charge-only mode, not a loop | test |
 | **C4** | A full supervised charge: CV phase, 4.175 V termination, the timers (open since the charging plan) | test |
 
@@ -165,6 +165,52 @@ PMIC write.
   - Wall charger in, no bus reset, `input=-1`: after the ~3 s window `source=3` (NONSTANDARD) at
     `limit=450000uA` (199 s). Battery `3.67 → 3.78 V` over the next two minutes at 450 mA, PMIC die 48.9 °C (below
     the 60 °C derating trip). **A wall charger now charges at 450 mA instead of the 70 mA floor.**
-- **Open.** A power bank and PC↔wall switching without reboot were not separately logged (the PC→wall transition
+- **Open (at the time; C2b followed, §11).** A power bank and PC↔wall switching without reboot were not separately logged (the PC→wall transition
   above exercised the switch). **C2b** (real BC1.1 for CDP/DCP above 450 mA) stays deferred behind an owner-ceiling
   rise, pending the cell charge rating — same gate as the Y2.
+
+## 11. C2b — charger detection and 1000 mA, built — 2026-12-27
+
+Owner decision 2026-12-27: charge at 1000 mA as stock does, and detect the charger. The cell's charge rating is
+still unknown (no label or datasheet); stock's 1000 mA on this product is the basis. 1000 mA is about 1 C of the
+estimated 1048 mAh.
+
+**Reused from the Y2, unchanged:** the BC1.1 sequence (`source-policy.h`), the selector table, the per-type
+currents, the die derating (60 °C: 450 mA, 70 °C: 200 mA, 80 °C: 70 mA, 90 °C: pause), 4.175 V, the 4.2 V fault and the
+PMIC watchdog. The PMIC write policy already admitted `0x024`/`0x026` and the 1000 mA selector.
+
+**New for the Y1:** the USB side, because the Y2's belongs to its own USB driver.
+
+- The MUSB glue (overlay 0047, `kernel/y1/usb-bc11.h`) powers the PHY, takes the gadget's D+ pull-up off the bus
+  and holds the clocks for the pass (about 0.6 s); the T-PHY (0015) closes the BC1.1 switch, `USBPHYACR6`
+  bit 23, as stock. A gadget bound during a pass voids it (`-EAGAIN`).
+- The USB bus still corrects the comparators. A host that has already reset the bus is a PC: no pass, so a running
+  USB session is not dropped. A later reset turns any "charger" into a PC port. A PC port silent for
+  `innioasis,wall-detect-ms` (3 s) gets 450 mA without a configuration. Five failed passes fall back to C2a's rule.
+
+| Source | Y1 stock | Y1 Linux |
+| --- | --- | --- |
+| Wall charger (DCP) | 1000 mA | 1000 mA |
+| Apple | 800 mA (2.1 A type) | 800 mA |
+| Charging port of a PC or hub (CDP) | 500 mA | 650 mA (the Y2's class value) |
+| Nonstandard (open data lines) | 1000 mA | 1000 mA (owner decision 2026-12-27, `innioasis,nonstandard-full-current`; the Y2 keeps 450 mA) |
+| PC port (SDP) | 500 mA | 450 mA once configured, 70 mA before; 450 mA if nothing resets the bus within 3 s |
+
+Accepted with the owner decision: a charge-only cable in a PC port also reads as nonstandard, so 1000 mA is drawn from
+that port, as on stock; no VBUS-collapse check exists.
+
+- **Finish** (shared `charger-policy.h`): above 650 mA the first 4.175 V sample steps to 450 mA, then 200 and
+  70 mA. At 1000 mA the pack reaches 4.175 V under load long before it is full, and 200 mA for the rest would lose
+  the gain. The Y2's default ceiling is 650 mA, so its steps do not change.
+- **Heat.** The linear charger turns about `(5.0 V − I × 0.2 Ω − Vbat) × I` into heat: about 0.5 W at 450 mA and
+  1.0 W at 1000 mA (3.8 V). The die reached 48.9 °C at 450 mA (§10), so the 60 °C step is expected to engage; the
+  average current may then be well below 1000 mA. No pack temperature exists on this board.
+
+**Build:** `out/y1-boot-c2b-2`, installer from `out/build` (release 9.3.70), BOOTIMG sha256
+`eaea3469dcd4d8c3e822513d053215468e9e21086458907d233d137cfbb7102c`. The shared charger also compiles for the Y2.
+Host tests pass; physical status NOT_RUN.
+
+**Device run (owed), the owner present, from about 30–50 %:** `BAT0/charging_state` for each of: wall charger
+(`source=4`, or 3 for a nonstandard one, `charge_limit_ua=1000000`), PC (450 mA, USB network and MTP back after the plug), PC → wall → PC without a
+restart, a power bank, boot with each cable in, the charge-only mode. Watch the die, the thermal level and the case
+for the first 30 minutes; unplug on a fault, a case hot to the touch or a die at 80 °C. Then C4, the full charge.

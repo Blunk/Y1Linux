@@ -450,8 +450,8 @@ void y2_usb_source_invalidate(void)
     WRITE_ONCE(y2_usb_data_source, false);
 }
 
-/* Only the innioasis,usb-budget-source path (Y1, no BC1.1) consults this; the Y2
- * classifies with real BC1.1 and never reaches it. A configured gadget means a
+/* Only the innioasis,usb-budget-source path (Y1) consults this; the Y2
+ * classifies with BC1.1 alone and never reaches it. A configured gadget means a
  * host reset the bus, so report that for correctness. */
 bool y2_usb_host_reset_seen(void)
 {

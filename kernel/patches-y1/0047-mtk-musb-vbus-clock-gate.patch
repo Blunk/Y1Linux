@@ -1,6 +1,6 @@
 --- a/drivers/usb/musb/mediatek.c
 +++ b/drivers/usb/musb/mediatek.c
-@@ -13,6 +13,8 @@
+@@ -13,8 +13,11 @@
  #include <linux/of.h>
  #include <linux/of_platform.h>
  #include <linux/platform_device.h>
@@ -8,8 +8,11 @@
 +#include <linux/power_supply.h>
  #include <linux/usb/role.h>
  #include <linux/usb/usb_phy_generic.h>
++#include <linux/usb/y1-bc11.h>
  #include "musb_core.h"
-@@ -50,6 +52,18 @@
+ #include "musb_dma.h"
+ 
+@@ -50,6 +53,18 @@
  	struct clk_bulk_data clks[MTK_MUSB_CLKS_NUM];
  	enum usb_role role;
  	struct usb_role_switch *role_sw;
@@ -28,7 +31,7 @@
  };
  
  static int mtk_musb_clks_get(struct mtk_glue *glue)
-@@ -252,6 +266,102 @@
+@@ -252,6 +267,196 @@
  	return 0;
  }
  
@@ -102,6 +105,94 @@
 +	return NOTIFY_OK;
 +}
 +
++/*
++ * The charger's BC1.1 pass (linux/usb/y1-bc11.h). Between begin and end both locks are held, so the PHY's
++ * power and the glue cannot change; the runtime-PM reference keeps the register clocks on.
++ */
++static DEFINE_MUTEX(y1_bc11_lock);
++static struct mtk_glue *y1_bc11_glue;
++
++/* Put the gadget's pull-up back if a gadget wants one; true if somebody already did during the pass. */
++static bool y1_bc11_reconnect(struct musb *musb)
++{
++	unsigned long flags;
++	bool early;
++	u8 power;
++
++	spin_lock_irqsave(&musb->lock, flags);
++	power = musb_readb(musb->mregs, MUSB_POWER);
++	early = power & MUSB_POWER_SOFTCONN;
++	if (musb->softconnect)
++		musb_writeb(musb->mregs, MUSB_POWER, power | MUSB_POWER_SOFTCONN);
++	spin_unlock_irqrestore(&musb->lock, flags);
++	return early;
++}
++
++static void y1_bc11_release(struct mtk_glue *glue)
++{
++	/* The cable may have gone, or the PHY come on, without the VBUS worker seeing it. */
++	schedule_work(&glue->vbus_work);
++	schedule_delayed_work(&glue->musb->irq_work, msecs_to_jiffies(100));
++	pm_runtime_mark_last_busy(glue->musb->controller);
++	pm_runtime_put_autosuspend(glue->musb->controller);
++	mutex_unlock(&glue->vbus_lock);
++	mutex_unlock(&y1_bc11_lock);
++}
++
++int y1_musb_bc11_begin(void)
++{
++	struct mtk_glue *glue;
++	struct musb *musb;
++	unsigned long flags;
++	int ret;
++
++	mutex_lock(&y1_bc11_lock);
++	glue = y1_bc11_glue;
++	if (!glue) {
++		mutex_unlock(&y1_bc11_lock);
++		return -EAGAIN;
++	}
++	musb = glue->musb;
++	mutex_lock(&glue->vbus_lock);
++	ret = pm_runtime_resume_and_get(musb->controller);
++	if (ret) {
++		mutex_unlock(&glue->vbus_lock);
++		mutex_unlock(&y1_bc11_lock);
++		return ret;
++	}
++	if (!glue->vbus_vote)
++		mtk_musb_vbus_connect(glue);
++	if (!glue->vbus_vote) {
++		y1_bc11_release(glue);
++		return -EIO;
++	}
++	spin_lock_irqsave(&musb->lock, flags);
++	musb_writeb(musb->mregs, MUSB_POWER,
++		    musb_readb(musb->mregs, MUSB_POWER) & ~MUSB_POWER_SOFTCONN);
++	spin_unlock_irqrestore(&musb->lock, flags);
++	ret = phy_set_mode_ext(glue->phy, PHY_MODE_USB_DEVICE, Y1_PHY_BC11_ON);
++	if (ret) {
++		phy_set_mode_ext(glue->phy, PHY_MODE_USB_DEVICE, Y1_PHY_BC11_OFF);
++		y1_bc11_reconnect(musb);
++		y1_bc11_release(glue);
++	}
++	return ret;
++}
++EXPORT_SYMBOL_GPL(y1_musb_bc11_begin);
++
++int y1_musb_bc11_end(void)
++{
++	struct mtk_glue *glue = y1_bc11_glue;
++	int ret = phy_set_mode_ext(glue->phy, PHY_MODE_USB_DEVICE, Y1_PHY_BC11_OFF);
++
++	/* A gadget bound during the pass pulled D+ up under the comparators. */
++	if (y1_bc11_reconnect(glue->musb) && !ret)
++		ret = -EAGAIN;
++	y1_bc11_release(glue);
++	return ret;
++}
++EXPORT_SYMBOL_GPL(y1_musb_bc11_end);
++
 +static void mtk_musb_vbus_start(struct mtk_glue *glue)
 +{
 +	int ret;
@@ -114,11 +205,17 @@
 +	if (ret)
 +		dev_err(glue->dev, "VBUS supply %s not followed: %d\n", glue->vbus_supply, ret);
 +	schedule_work(&glue->vbus_work);
++	mutex_lock(&y1_bc11_lock);
++	y1_bc11_glue = glue;
++	mutex_unlock(&y1_bc11_lock);
 +}
 +
 +/* Back to the state mtk_musb_exit expects: the vote held and the PHY on. */
 +static void mtk_musb_vbus_stop(struct mtk_glue *glue)
 +{
++	mutex_lock(&y1_bc11_lock);
++	y1_bc11_glue = NULL;
++	mutex_unlock(&y1_bc11_lock);
 +	power_supply_unreg_notifier(&glue->vbus_nb);
 +	cancel_work_sync(&glue->vbus_work);
 +	mutex_lock(&glue->vbus_lock);
@@ -131,7 +228,7 @@
  static int mtk_musb_init(struct musb *musb)
  {
  	struct device *dev = musb->controller;
-@@ -290,6 +400,8 @@
+@@ -290,6 +495,8 @@
  #endif
  	musb_writel(musb->mregs, USB_L1INTM, TX_INT_STATUS | RX_INT_STATUS |
  		    USBCOM_INT_STATUS | DMA_INT_STATUS);
@@ -140,7 +237,7 @@
  	return 0;
  
  err_phy_power_on:
-@@ -336,10 +448,14 @@
+@@ -336,10 +543,14 @@
  	struct device *dev = musb->controller;
  	struct mtk_glue *glue = dev_get_drvdata(dev->parent);
  
@@ -156,7 +253,7 @@
  
  	pm_runtime_put_sync(dev);
  	pm_runtime_disable(dev);
-@@ -411,6 +527,10 @@
+@@ -411,6 +622,10 @@
  		return -ENOMEM;
  
  	glue->dev = dev;
@@ -167,7 +264,7 @@
  	pdata = devm_kzalloc(dev, sizeof(*pdata), GFP_KERNEL);
  	if (!pdata)
  		return -ENOMEM;
-@@ -470,12 +590,17 @@
+@@ -470,12 +685,17 @@
  
  	platform_set_drvdata(pdev, glue);
  	pm_runtime_enable(dev);
@@ -189,7 +286,7 @@
  	pinfo = mtk_dev_info;
  	pinfo.parent = dev;
  	pinfo.res = pdev->resource;
-@@ -495,7 +620,8 @@
+@@ -495,7 +715,8 @@
  	return 0;
  
  err_device_register:
@@ -199,7 +296,7 @@
  err_enable_clk:
  	pm_runtime_put_sync(dev);
  	pm_runtime_disable(dev);
-@@ -513,6 +639,26 @@
+@@ -513,6 +734,26 @@
  	usb_phy_generic_unregister(usb_phy);
  }
  
@@ -226,7 +323,7 @@
  #ifdef CONFIG_OF
  static const struct of_device_id mtk_musb_match[] = {
  	{.compatible = "mediatek,mtk-musb",},
-@@ -526,6 +672,7 @@
+@@ -526,6 +767,7 @@
  	.remove = mtk_musb_remove,
  	.driver = {
  		   .name = "musb-mtk",

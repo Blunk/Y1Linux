@@ -109,10 +109,11 @@ static int bc_comparator(int kind,int step){
  return 0;
 }
 static bool phy_owned;
+static unsigned bc_passes;
 static int y2_usb_charge_allocation(void){return supply.budget;}
 static bool y2_usb_host_reset_seen(void){return host_reset;}
 static void y2_usb_source_invalidate(void){}
-static int y2_usb_bc11_begin(void){assert(!phy_owned);if(phy_error)return phy_error;phy_owned=true;bc_step=0;return 0;}
+static int y2_usb_bc11_begin(void){assert(!phy_owned);if(phy_error)return phy_error;phy_owned=true;bc_step=0;bc_passes++;return 0;}
 static int y2_usb_bc11_end(bool data){assert(phy_owned);phy_owned=false;return 0;}
 static void msleep(unsigned ms){
  clock_ms+=ms;
@@ -133,9 +134,11 @@ static void pm_relax(struct device *d){d->awake=0;}
 static bool charger_dormant_blocked=true;
 #define dev_err_ratelimited(...) ((void)0)
 #define dev_info(...) ((void)0)
+#define dev_warn(...) ((void)0)
 ''' + declarations + ''.join(function(s,n) for n in (
             'y2_charge_read','y2_charge_update','y2_charge_mismatch','y2_charge_awake','y2_charger_inhibit','y2_charge_account_now',
-            'y2_charge_sample','y2_wait_source','y2_charger_detect','y2_charger_target','y2_charger_sample_fault','y2_charger_run')) + r'''
+            'y2_charge_sample','y2_wait_source','y2_charger_bc11','y2_charger_detect_budget',
+            'y2_charger_follow_bus','y2_charger_detect','y2_charger_target','y2_charger_sample_fault','y2_charger_run')) + r'''
 static struct device dev;
 static struct iio_channel bat={17000},baton={10388},isense={17000},die={25000};
 static void charger(struct y2_charger *c){
@@ -536,29 +539,93 @@ int main(void){
 }
 ''')
 
-    def test_budget_source_tells_a_wall_charger_from_a_pc(self):
-        run_c(worker_fixture() + r'''
+    # The Y1 (innioasis,usb-budget-source): BC1.1, corrected by what the USB bus says; stock's 1000 mA ceiling.
+    Y1 = r'''
+static void y1(struct y2_charger *c,int kind){
+ reset();charger(c);c->budget_source=1;c->wall_detect_ms=3000;c->charge_ceiling_ua=1000000;c->nonstandard_full=1;
+ source_kind=kind;supply.budget=-1;bc_passes=0;phy_error=0;removed_at_wait=0;waits=0;
+}
+static void poll(struct y2_charger *c){clock_ms+=1000;y2_charger_run(c);assert(!phy_owned && !c->fault);}
+'''
+
+    def test_budget_source_charges_each_charger_type_at_its_own_current(self):
+        run_c(worker_fixture() + self.Y1 + r'''
 int main(void){
  struct y2_charger c;
- /* Y1 budget source (no BC1.1): a source that never resets the bus within the
-  * probe window is a non-standard wall charger at the 450 mA class ceiling, not
-  * the 70 mA floor; a source that resets the bus is a PC (SDP). */
- reset();charger(&c);c.budget_source=1;c.wall_detect_ms=3000;c.charge_ceiling_ua=450000;
- host_reset=0;
- /* Inside the window with no reset: undecided, inhibited, no fault. */
- y2_charger_run(&c);assert(!c.active && !c.source_valid && !c.fault);
- clock_ms+=1000;y2_charger_run(&c);assert(!c.active && !c.source_valid && !c.fault);
- /* Past the window with no reset: a non-standard wall source charging at 450 mA. */
- clock_ms+=2500;y2_charger_run(&c);
- assert(c.source_valid && c.source==Y2_SOURCE_NONSTANDARD);
- assert(c.active && c.charge_ua==450000 && !c.fault);
- /* A PC resets the bus: SDP at once, 450 mA from its 500 mA budget, no wait. */
- reset();charger(&c);c.budget_source=1;c.wall_detect_ms=3000;c.charge_ceiling_ua=450000;
- host_reset=1;supply.budget=500000;
- y2_charger_run(&c);
- assert(c.source_valid && c.source==Y2_SOURCE_SDP && c.active && c.charge_ua==450000);
- /* Unplug clears the classification; a bare charger (budget<0) starts over. */
- regs[0]&=~0x20;clock_ms+=1000;y2_charger_run(&c);assert(!c.source_valid && !c.active);
+ struct {int kind;enum y2_source_type type;unsigned ua;} rows[]={
+  {4,Y2_SOURCE_DCP,1000000},{5,Y2_SOURCE_APPLE,800000},{2,Y2_SOURCE_CDP,650000},{3,Y2_SOURCE_NONSTANDARD,1000000}};
+ for(unsigned i=0;i<4;i++){
+  y1(&c,rows[i].kind);y2_charger_run(&c);
+  assert(c.source_valid && c.source==rows[i].type && c.active && c.charge_ua==rows[i].ua && !c.fault);
+  /* No bus reset ever comes, and nothing changes: one pass, the same current. */
+  for(int n=0;n<10;n++)poll(&c);
+  assert(c.source==rows[i].type && c.charge_ua==rows[i].ua && bc_passes==1);
+ }
+ /* Without the property (the Y2) a nonstandard charger keeps 450 mA. */
+ y1(&c,3);c.nonstandard_full=0;y2_charger_run(&c);assert(c.source==Y2_SOURCE_NONSTANDARD && c.charge_ua==450000);
+ /* Unplug clears it; the next source is classified afresh. */
+ y1(&c,4);y2_charger_run(&c);regs[0]&=~0x20;poll(&c);assert(!c.source_valid && !c.active);
+ source_kind=0;regs[0]|=0x20;poll(&c);assert(c.source==Y2_SOURCE_SDP && c.charge_ua==70000);
+}
+''')
+
+    def test_budget_source_follows_the_usb_bus_after_the_classification(self):
+        run_c(worker_fixture() + self.Y1 + r'''
+int main(void){
+ struct y2_charger c;
+ /* A PC that has already reset the bus is never disconnected for a pass. */
+ y1(&c,4);host_reset=1;supply.budget=500000;y2_charger_run(&c);
+ assert(c.source==Y2_SOURCE_SDP && c.active && c.charge_ua==450000 && !bc_passes);
+ /* A PC port: the floor until the reset and the configuration, then 450 mA. */
+ y1(&c,0);y2_charger_run(&c);assert(c.source==Y2_SOURCE_SDP && c.charge_ua==70000);
+ host_reset=1;poll(&c);assert(c.charge_ua==70000);
+ for(int n=0;n<10;n++)poll(&c);assert(c.source==Y2_SOURCE_SDP && c.charge_ua==70000);
+ supply.budget=500000;poll(&c);assert(c.charge_ua==450000);
+ /* A silent port gets 450 mA after the window, never a charger's 1000 mA; a late reset ends that. */
+ y1(&c,0);y2_charger_run(&c);poll(&c);poll(&c);assert(c.charge_ua==70000);
+ for(int n=0;n<5;n++)poll(&c);assert(c.source==Y2_SOURCE_SDP && c.active && c.charge_ua==450000);
+ host_reset=1;poll(&c);assert(c.source==Y2_SOURCE_SDP && c.charge_ua==70000);
+ /* A PC read as a charger loses the 1000 mA at its first bus reset. */
+ for(int kind=3;kind<=4;kind++){
+  y1(&c,kind);y2_charger_run(&c);assert(c.charge_ua==1000000);
+  host_reset=1;poll(&c);assert(c.source==Y2_SOURCE_SDP && c.active && c.charge_ua==70000);
+ }
+}
+''')
+
+    def test_budget_source_without_a_usable_pass_falls_back_to_the_bus(self):
+        run_c(worker_fixture() + self.Y1 + r'''
+int main(void){
+ struct y2_charger c;
+ int errors[]={-EAGAIN,-EIO};
+ for(int i=0;i<2;i++){
+  y1(&c,4);phy_error=errors[i];y2_charger_run(&c);
+  for(int n=0;n<3;n++){assert(!c.active && !c.source_valid && !c.fault);poll(&c);}
+  poll(&c);assert(c.source==Y2_SOURCE_SDP && c.charge_ua==70000);
+  for(int n=0;n<4;n++)poll(&c);
+  assert(c.source==Y2_SOURCE_SDP && c.active && c.charge_ua==450000);
+ }
+ /* The USB side becomes ready between two polls: classified as usual. */
+ y1(&c,4);phy_error=-EAGAIN;y2_charger_run(&c);phy_error=0;poll(&c);
+ assert(c.source==Y2_SOURCE_DCP && c.charge_ua==1000000);
+ /* The cable goes at any point of the pass: never charging, no fault, and D+/D- given back. */
+ for(int at=1;at<=5;at++){
+  y1(&c,4);removed_at_wait=at;y2_charger_run(&c);
+  assert(!c.active && !c.fault && !phy_owned && !(regs[0]&0x18));
+ }
+}
+''')
+
+    def test_fast_charge_finishes_through_the_450_ma_profile(self):
+        run_c(FIXTURE + r'''
+int main(void){
+ unsigned from[]={1100000,1000000,800000,650000,450000,200000};
+ int to[]={450000,450000,450000,200000,200000,70000};
+ reset();(void)io;
+ for(unsigned i=0;i<6;i++){
+  struct y2_charge_cycle c={.charge_ua=from[i]};
+  assert(y2_charge_termination(&c,100,Y2_CHARGE_UV,1) && !c.hold && c.finish==to[i]);
+ }
 }
 ''')
 

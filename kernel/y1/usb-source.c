@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Innioasis Y1: the Y2 charger's USB contract (kernel/platform/source.h) on mainline MUSB
- * (docs/planning/Y1-CHARGING-PLAN.md, stage B). The Y1 runs no BC1.1: its charger uses
- * innioasis,usb-budget-source, so begin/end are never reached and refuse if they are.
+ * (docs/planning/Y1-CHARGING-PLAN.md, stage B). BC1.1 borrows D+/D- from the MUSB glue (usb-bc11.h); a PC
+ * port's current follows the budget below (innioasis,usb-budget-source).
  *
  * "Configured by a PC" needs two signals. The composite layer reports its budget through
  * usb_gadget_vbus_draw, which MUSB passes to usb_phy_set_power on the glue's generic transceiver (it has
@@ -21,6 +21,7 @@
 #include <linux/property.h>
 #include <linux/usb/otg.h>
 #include <linux/usb/phy.h>
+#include <linux/usb/y1-bc11.h>
 #include "source.h"
 
 #define Y1_CONFIGURED_MA 500
@@ -45,12 +46,13 @@ int y2_usb_charge_allocation(void)
 
 int y2_usb_bc11_begin(void)
 {
-	return -ENODEV;
+	return y1_musb_bc11_begin();
 }
 
+/* The gadget comes back on every source: a PC the comparators misread can still reset the bus. */
 int y2_usb_bc11_end(bool data_source)
 {
-	return 0;
+	return y1_musb_bc11_end();
 }
 
 void y2_usb_source_invalidate(void)
