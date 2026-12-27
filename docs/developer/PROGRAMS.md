@@ -83,6 +83,20 @@ JSON lines over a Unix stream socket. The SDK does all of this.
 The player owns Power, the idle screen, sleep, low battery and shutdown, and holding Back leaves an app. Do not act
 on Power. Everything else about the player comes from `y2-platform` as JSON ([inventory](../../platform/CONTRACT.md)).
 
+## The player's own devices
+
+`/run/y2/hardware/` holds links with the same names on every player, so a program names no chip. A device the player
+does not have has no link.
+
+| Link | What it is |
+|---|---|
+| `headphone-switch`, `headphone-state` | The jack's input device (`SW_HEADPHONE_INSERT`); `state=-1` until it was read once |
+| `dac-hold` | Write 1 to keep the headphone DAC powered, 0 to let it rest |
+| `vibration` | The motor's force-feedback input device |
+| `fm`, `fm-firmware-*` | The tuner (`power`, `frequency`, `signal`, `scan`, `state`); each firmware link points at a file the owner must bring |
+
+The display, the buttons and the sound card are found the usual Linux way (DRM, evdev, ALSA).
+
 ## When a program fails
 
 An app that ends returns to the home. A home that ends three times within a minute each, or shows nothing for 30

@@ -15459,6 +15459,11 @@
      "shape": "y2p_contract::programs::Front"
     },
     {
+     "path": "/run/y2/hardware/",
+     "how": "symlinks",
+     "shape": "headphone-switch, headphone-state, dac-hold, vibration, fm, fm-firmware-*: this player's devices under stable names"
+    },
+    {
      "path": "/run/y2/application-ready.json",
      "how": "atomic_json",
      "shape": "for programs that say ready on the socket"

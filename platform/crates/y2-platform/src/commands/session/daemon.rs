@@ -102,6 +102,7 @@ impl Session {
             std::thread::sleep(Duration::from_millis(500));
         }
         front::withdraw(root)?;
+        session.note("hardware", super::hardware::publish(root));
         Ok(session)
     }
 

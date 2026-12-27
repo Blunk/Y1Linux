@@ -6,6 +6,7 @@ pub mod client;
 pub mod daemon;
 mod failed;
 mod front;
+mod hardware;
 pub mod input;
 pub mod install;
 pub mod policy;

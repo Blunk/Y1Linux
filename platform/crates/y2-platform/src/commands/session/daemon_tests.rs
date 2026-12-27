@@ -227,7 +227,7 @@ for line in s.makefile():
     // Left alone it goes dark; only then the player may sleep.
     player.wait("dark", |p| p.count(r#"{"event":"screen_off"}"#) == 1);
     let light = "/sys/class/backlight/y2-backlight/bl_power";
-    assert_eq!(player.fixture.read(light), "4\n");
+    player.wait("light off", |p| p.fixture.read(light) == "4\n");
     player.wait("ready to sleep", |p| {
         p.platform("sleep_prepare", false)["result"]
             == json!({"sleep_ready": true, "screen_off": true})
@@ -238,7 +238,7 @@ for line in s.makefile():
     let lit = player.platform("sleep_restore", false);
     assert_eq!(lit["result"]["screen_off"], json!(false));
     player.wait("lit again", |p| p.count(r#"{"event":"screen_on"}"#) == 1);
-    assert_eq!(player.fixture.read(light), "0\n");
+    player.wait("light on", |p| p.fixture.read(light) == "0\n");
     player.stop().unwrap();
 }
 
@@ -342,7 +342,7 @@ fn an_exhausted_budget_shows_the_screen_and_a_card_change_retries() {
     player.wait("the light goes out", |p| p.count("screen-end") == 2);
     std::thread::sleep(Duration::from_millis(300));
     let light = "/sys/class/backlight/y2-backlight/bl_power";
-    assert_eq!(player.fixture.read(light), "4\n");
+    player.wait("light off", |p| p.fixture.read(light) == "4\n");
     let calls = calls.lock().unwrap().clone();
     let report = |to: &str| format!("report save --to {to} --topic crash");
     assert_eq!(
