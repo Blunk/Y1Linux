@@ -706,12 +706,16 @@ def publish(args):
     if any(not (name.startswith('docs/') or name == 'readme.md') for name in after):
         raise SystemExit(f'Y2Linux changed more than documentation since the build: {after}')
 
+    if args.prerelease:
+        before = served(INDEX_URL)
     # The signed release index: this release on offer, the withdrawn ones carried over. Players pin
     # its tag and manifest (docs/architecture/platform-update-v1.md).
-    previous = current_index()
-    package = package_tools()
-    latest = package.index_entry(tag, (release / 'assets/manifest.json').read_bytes())
-    write_index(release / 'assets', latest, (previous or {}).get('withdrawn', []), args.key)
+    # A pre-release is on offer to nobody: it gets no index.
+    if not args.prerelease:
+        previous = current_index()
+        package = package_tools()
+        latest = package.index_entry(tag, (release / 'assets/manifest.json').read_bytes())
+        write_index(release / 'assets', latest, (previous or {}).get('withdrawn', []), args.key)
     # Every release carries all its files, the source archives included: one that links another release's
     # copy loses its sources when that release is pruned (github-prune).
     upload = sorted((release / 'assets').iterdir())
@@ -728,7 +732,12 @@ def publish(args):
             subprocess.run(['git', 'tag', '-a', tag, '-m', message], cwd=repo, check=True)
         subprocess.run(['git', 'push', 'origin', git(repo, 'branch', '--show-current'), tag], cwd=repo, check=True)
     subprocess.run(['gh', 'release', 'create', tag, '-R', REPO, '--title', args.title, '--notes-file', notes_file,
-                    '--latest', *upload], check=True)
+                    *(('--prerelease', '--latest=false') if args.prerelease else ('--latest',)), *upload], check=True)
+    if args.prerelease:
+        if served(INDEX_URL) != before:
+            raise SystemExit('releases/latest changed: players may be offered this pre-release')
+        print(f'published {tag} as a pre-release: uploaded {len(upload)}; latest unchanged, nothing pruned')
+        return
     served_manifest = subprocess.run(['curl', '-sSL', f'https://github.com/{REPO}/releases/latest/download/manifest.json'],
                             capture_output=True, check=True).stdout
     if served_manifest != (release / 'assets/manifest.json').read_bytes():
@@ -768,6 +777,8 @@ def main():
     p.add_argument('--label', required=True)
     p.add_argument('--title', required=True)
     p.add_argument('--notes', required=True, help='release notes (Markdown file)')
+    p.add_argument('--prerelease', action='store_true', help='for testers: a GitHub pre-release no player is '
+                   'offered; latest stays, nothing is pruned')
     p.add_argument('--keep-github', type=int, default=GITHUB_KEEP, help='GitHub releases kept afterwards')
     p.add_argument('--keep', type=int, default=2, help='release outputs kept in out/ afterwards')
     p.add_argument('--key', type=Path, default=KEY, help='signs the release index')

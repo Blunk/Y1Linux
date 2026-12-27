@@ -1,8 +1,10 @@
 import hashlib
+import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from tools.production import release
@@ -130,6 +132,40 @@ class ReleaseTool(unittest.TestCase):
         publish = text[text.index('def publish('):text.index('def main(')]
         self.assertIn("upload = sorted((release / 'assets').iterdir())", publish)
         self.assertNotIn('Sources unchanged', publish)
+
+    def test_a_pre_release_is_offered_to_no_player_and_prunes_nothing(self):
+        for changed in (False, True):
+            with tempfile.TemporaryDirectory() as folder:
+                out = Path(folder)
+                assets = out / 'release-t/assets'
+                assets.mkdir(parents=True)
+                (assets / 'manifest.json').write_text('{}')
+                (out / 'release-t/summary.json').write_text(json.dumps(
+                    {'tag': 'y1linux-t', 'linux_commit': 'head', 'reborn_commit': 'head'}))
+                notes = out / 'notes.md'
+                notes.write_text(f'**T**\n\n{release.GITHUB_ONLY}\nx\n{release.GITHUB_ONLY_END}\n')
+                args = SimpleNamespace(yes=True, label='t', title='T', notes=notes, prerelease=True,
+                                       key=None, keep=2, keep_github=10)
+                index = iter([b'old', b'new' if changed else b'old'])
+                replies = {'status': '', 'rev-parse': 'head', 'diff': '', 'branch': 'y1'}
+                with patch.object(release, 'OUT', out), \
+                        patch.object(release, 'git', lambda repo, command, *rest: replies[command]), \
+                        patch.object(release, 'served', lambda url: next(index)), \
+                        patch.object(release, 'write_index') as write_index, \
+                        patch.object(release, 'prune') as prune, \
+                        patch.object(release, 'prune_github') as prune_github, \
+                        patch.object(release.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as run:
+                    if changed:
+                        with self.assertRaisesRegex(SystemExit, 'latest changed'):
+                            release.publish(args)
+                    else:
+                        release.publish(args)
+                create = next(call.args[0] for call in run.call_args_list if call.args[0][:3] == ['gh', 'release', 'create'])
+                self.assertIn('--prerelease', create)
+                self.assertIn('--latest=false', create)
+                self.assertNotIn('--latest', create)
+                for unused in (write_index, prune, prune_github):
+                    unused.assert_not_called()
 
     def test_github_prune_keeps_the_newest_releases_and_their_sources(self):
         def made(number, body='', assets=()):
