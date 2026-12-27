@@ -224,13 +224,21 @@ int main(void) {
 ''')
 
     def test_firmware_identity_and_no_firmware_in_fixture(self):
+        # firmware.c is shared; its table is in each player's conn.h, and the tuner's pair is the same on both.
         firmware = (ROOT / 'kernel/platform/connectivity/firmware.c').read_text()
-        for name, size, digest in (
-                ('mt6627_fm_v1_patch.bin', 1028, 'ba35c74d26660729caf83b41a567e700f633b6c99384dfa6cbb3c17ceb767e26'),
-                ('mt6627_fm_v1_coeff.bin', 1092, 'd32f4a16b35f950ed1a57f2ae88f77ac4b5674d5c4210b65f6fe7912901fd8db')):
-            line = next(l for l in firmware.splitlines() if name in l)
-            self.assertIn(', %d, {' % size, line)
-            self.assertEqual(''.join(b[2:] for b in line.split('{', 2)[2].split('}')[0].split(',')), digest)
+        self.assertIn('inputs[] = Y2_CONN_FIRMWARE;', firmware)
+        for header in ('kernel/platform/connectivity/conn.h', 'kernel/y1/connectivity/conn.h'):
+            table = (ROOT / header).read_text().split('#define Y2_CONN_FIRMWARE {', 1)[1].split('\n}\n', 1)[0]
+            for name, size, digest in (
+                    ('mt6627_fm_v1_patch.bin', 1028,
+                     'ba35c74d26660729caf83b41a567e700f633b6c99384dfa6cbb3c17ceb767e26'),
+                    ('mt6627_fm_v1_coeff.bin', 1092,
+                     'd32f4a16b35f950ed1a57f2ae88f77ac4b5674d5c4210b65f6fe7912901fd8db')):
+                with self.subTest(header=header, name=name):
+                    line = next((l for l in table.splitlines() if name in l), '')
+                    self.assertIn(', %d, {' % size, line)
+                    pinned = line.split('{', 2)[2].split('}')[0]
+                    self.assertEqual(''.join(b[2:] for b in pinned.split(',')), digest)
         for name, packets in FIXTURE['sequences'].items():
             for _, packet in packets:
                 self.assertLessEqual(len(packet.split(' ')[0]), 2 * 160, name)
