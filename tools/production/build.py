@@ -184,9 +184,9 @@ def reborn_identity(p):
     return {'reborn_version':reborn_source_version((REBORN/'Cargo.toml').read_text()),'reborn_source_commit':commit}
 
 def leave_out_reborn(out,source,run,br):
-    """Kconfig then takes the launcher (package y2-home) as the image's home."""
+    """The launcher (package y2-home) is the image's home; its default was settled with Reborn on."""
     config=out/'buildroot/.config'
-    run([str(source/'utils/config'),'--file',str(config),'--disable','BR2_PACKAGE_REBORN'],'buildroot-home.log')
+    run([str(source/'utils/config'),'--file',str(config),'--disable','BR2_PACKAGE_REBORN','--enable','BR2_PACKAGE_Y2_HOME'],'buildroot-home.log')
     run(br+['olddefconfig'],'buildroot-home.log')
     text=config.read_text()
     if 'BR2_PACKAGE_REBORN=y' in text or 'BR2_PACKAGE_Y2_HOME=y' not in text:
