@@ -60,6 +60,8 @@ the beta's evidence and open gaps: [1.0 Beta 8.22 report](validation/Y2-LINUX-1.
 | --- | --- |
 | Build it yourself | [BUILDING.md](BUILDING.md) |
 | Flash it, connect, update, go back to stock | [INSTALL.md](INSTALL.md) |
+| Add apps, or start something other than Reborn | [APPS.md](APPS.md) |
+| Write a program for the player | [Writing a program](developer/PROGRAMS.md), [the platform's interfaces](developer/README.md) |
 | How updates and the Y2 recovery image work | [RECOVERY-AND-UPDATES.md](RECOVERY-AND-UPDATES.md) |
 | What works, what doesn't, latest hardware results | [Current platform state](CURRENT_PLATFORM_STATE.md) |
 | What the path to the beta changed (35–50) | [1.0 Beta 1](validation/Y2-LINUX-1.0-BETA-1.md), [49 firmware-free images](validation/Y2-PLATFORM-V1-POWER-FINAL-49.md), [48 download screen](validation/Y2-PLATFORM-V1-POWER-FINAL-48.md), [47 DSI clock gating](validation/Y2-PLATFORM-V1-POWER-FINAL-47.md), [46 update space](validation/Y2-PLATFORM-V1-POWER-FINAL-46.md), [43 restart fixed](validation/Y2-PLATFORM-V1-POWER-FINAL-43.md), [35 over-the-air updates](validation/Y2-PLATFORM-V1-POWER-FINAL-35.md) |

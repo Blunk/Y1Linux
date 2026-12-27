@@ -9,6 +9,8 @@ Reborn is one program on Y2Linux, and yours is another. An **app** is opened fro
 starts with the player and can replace Reborn. One program is in front at a time and has the screen, the buttons and
 the sound to itself.
 
+The owner's side, adding and using apps: [Apps](../APPS.md). Programs need a Y2Linux newer than Beta 9.3.73.
+
 > **Programs run as root and can use everything on the player.** Install only what you trust.
 
 ## The shortest way: C and the SDK

@@ -51,6 +51,11 @@ Last.fm and twenty-two skins. Once it's installed, the player updates itself ove
 - Choose what Home shows and in which order, Cover Flow on or off, lists that wrap around, what the wheel does on
   Now Playing, a wheel click, haptic ticks and what the buttons do while the screen is off.
 
+**Apps** *(new after Beta 9.3.73)*
+- Reborn is one program on Y2Linux, and you can add others: copy an app's folder into **Apps** on Internal Storage or
+  the SD card, then open **Home > Apps** ([guide](docs/APPS.md)). An app can even start in place of Reborn.
+- Make your own with a small C library and a one-page example ([how](docs/developer/PROGRAMS.md)).
+
 **Everyday**
 - Copy music over USB (MTP) from Windows, macOS or Linux at about 30 MB/s; the player charges at the same time.
 - Or open the SD card on a computer as an ordinary USB stick (experimental, SD card only; Internal Storage stays in Music Transfer).
@@ -104,7 +109,7 @@ v3.2.0** from Innioasis (it is also your way back to stock).
 Every step in detail: **[Install guide](docs/INSTALL.md)**. After that, updates come over
 Wi-Fi ([how updates work](docs/RECOVERY-AND-UPDATES.md)). More guides: [Storage](docs/STORAGE.md) ·
 [Audiobooks](docs/AUDIOBOOKS.md) · [Headphone output](docs/HEADPHONE-OUTPUT.md) · [Last.fm](docs/LASTFM.md) ·
-[Error reports](docs/ERROR-REPORTS.md) · [Making skins](https://github.com/SchulzCode/Y2Reborn/blob/main/docs/skins.md)
+[Error reports](docs/ERROR-REPORTS.md) · [Apps](docs/APPS.md) · [Making skins](https://github.com/SchulzCode/Y2Reborn/blob/main/docs/skins.md)
 
 ## Known issues
 
@@ -148,6 +153,8 @@ calibration and factory partitions untouched. A Y2 with a different board, stora
 | Main components | GCC 15.3 / glibc 2.44, Mesa 26.2.4, FFmpeg 9.0.2, BlueZ 5.87, OpenSSL 4.0.3 |
 | Images built from | Y2Linux `91854a32`, Y2Reborn `59302735` ([Beta 9.3.73 report](docs/validation/Y2-LINUX-1.0-BETA-9.3.73.md); every earlier release report is listed in the [documentation catalog](docs/DOCUMENTATION_CATALOG.md)) |
 
+- **[Write a program for Y2Linux](docs/developer/PROGRAMS.md)**: an app, or a start screen in place of Reborn. It needs no
+  change here and no pull request.
 - **[Build from source](docs/BUILDING.md)**: host setup, the build, the first-install package and releases.
 - **[How to contribute](CONTRIBUTING.md)**: until 1.0 fixes and improvements to what is there (the
   [feature baseline](docs/FEATURE-BASELINE.md)), each agreed in an issue before the pull request.
@@ -161,6 +168,7 @@ calibration and factory partitions untouched. A Y2 with a different board, stora
 | `buildroot/` | Buildroot external tree: defconfig, board overlays, local packages (Reborn, connectivity, MTP, updater) |
 | `initramfs/` | Boot-time rescue and handover to the internal root filesystem |
 | `platform/` | `y2-platform`, the on-device platform service and CLI (Rust; [CONTRACT.md](platform/CONTRACT.md)) |
+| `sdk/` | The C library for programs, the `hello` example and a complete start screen (`launcher`) |
 | `tools/build/` | Locked, network-isolated kernel build environment (bubblewrap) |
 | `tools/production/` | Production build, packaging, validation and releases |
 | `tools/host/` | Tools for the owner's or a tester's computer (transfer, diagnostics, qualification, audio fixtures) |
