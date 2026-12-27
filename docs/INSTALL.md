@@ -18,9 +18,10 @@ Read the whole page once before you start.
   [y1-community stock ROM release 3.2.0-fm](https://github.com/y1-community/y1-stock-rom/releases/tag/3.2.0-fm)
   (checked 2026-10-19: identical scatter file, boot image and LK, and its `system.img` passes the
   player's radio firmware check; it is stored unpacked, about 860 MB instead of 520 MB). You need
-  it once, for the radio firmware, and it is also your way back to stock, so keep it. **Only this
-  version works:** the player checks every radio file against its SHA-256, so a newer or older
-  Innioasis package is refused until Y2Linux knows its files
+  it once, for the radio firmware, and it is also your way back to stock, so keep it. The
+  [3.2.8 package](https://github.com/y1-community/y1-stock-rom/releases/tag/3.2.8-fm) works too
+  (checked 2026-12-27: the same radio files and partition layout). The player checks every radio
+  file against its SHA-256, so a package with other files is refused until Y2Linux knows them
   ([issue tracker](https://github.com/SchulzCode/Y2Linux/issues) if yours differs).
 
 ### Why the Innioasis package?
@@ -91,7 +92,7 @@ first start Y2Linux turns it into Internal Storage, keeping up to about 400 MB o
    Firmware folder disappears. That's it.
 
 If Reborn says *That File Isn't the Y2 Firmware*, the file was not `system.img` of the v3.2.0
-package: delete it and copy the right one. The file can also go into a folder named `Firmware`
+or 3.2.8 package: delete it and copy the right one. The file can also go into a folder named `Firmware`
 on the SD card. On a player whose Internal Storage is not set up yet (a large old library, see
 below) the computer shows a separate **Firmware** drive instead; it has room for the file from
 Innioasis's zip, but not for an unpacked copy (about 860 MB, as in the community `rom_y2.zip`):
@@ -112,7 +113,7 @@ If the screen says **Couldn't Start**, the small line at the bottom says why, wi
 
 | Line | What stopped | What to try |
 | --- | --- | --- |
-| STORAGE NOT FOUND (S1) | the system or data partition is not where the install puts it | install again, with all four rows (BOOTIMG, RECOVERY, ANDROID, USRDATA) |
+| STORAGE NOT FOUND (S1) | the system or data partition is not where the install puts it | install again, with all four rows (BOOTIMG, RECOVERY, ANDROID, USRDATA). If it stays, put the stock firmware on (3.2.0 or 3.2.8), start it once, then install again |
 | PLAYER DATA DAMAGED (S2) | the data partition (settings, library, Wi-Fi) is damaged or from another version | a fresh install that also writes USRDATA (your music stays) |
 | SYSTEM FILES DAMAGED (S3) | the system partition is damaged or from another version | install again |
 | UPDATE UNFINISHED (U1) | an update did not finish and could not be undone | install again; tell us which update it was |

@@ -20,7 +20,7 @@ mod power_key;
 use super::{
     admission::{
         admission, application_starting, battery_and_cable, failed_before_freeze, guard_record,
-        operation_state, retry_later, spm_state, SuspendStats,
+        operation_state, retry_later, spm_state, SpmEntries, SuspendStats,
     },
     fail, int_literal,
     receipt::{self, record, wake_irqs, Receipt, Stage},
@@ -298,14 +298,19 @@ impl Run {
     fn enter_kernel(&mut self, root: &Root, pm: &mut dyn Pm) -> Result<(), E> {
         self.restored_kernel = false;
         self.attempted = true;
-        let before = SuspendStats::read(root);
+        let before = (SuspendStats::read(root), SpmEntries::read(root));
         enter(root, pm).map_err(|error| self.kernel_refusal(root, error, &before))
     }
 
     /// What a `/sys/power/state` write that returned an error leaves behind. A refusal the kernel
     /// provably undid clears the guard; any other error stays the product failure that keeps this
     /// image quarantined.
-    fn kernel_refusal(&mut self, root: &Root, error: E, before: &SuspendStats) -> E {
+    fn kernel_refusal(
+        &mut self,
+        root: &Root,
+        error: E,
+        (stats, entries): &(SuspendStats, SpmEntries),
+    ) -> E {
         let E::Os { errno, .. } = &error else {
             return error;
         };
@@ -317,8 +322,10 @@ impl Run {
             // The write returned and no task froze: nothing is left unproven. 8.10 kept this
             // pending and refused every sleep on that image (237 refusals in 4.4 h on battery).
             "kernel_prepare_refused"
-        } else if errno.is_some_and(|errno| before.device_refused_since(root, errno)) {
+        } else if errno.is_some_and(|errno| stats.device_refused_since(root, errno)) {
             "device_suspend_refused"
+        } else if errno.is_some_and(|errno| entries.refused_since(root, errno)) {
+            "kernel_entry_refused"
         } else {
             return error;
         };
