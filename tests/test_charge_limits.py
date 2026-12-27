@@ -256,13 +256,13 @@ int main(void){
 ''')
 
     def test_y1_usb_budget_source_pc_keeps_the_floor_until_the_gadget_is_configured(self):
-        """innioasis,usb-budget-source (Y1, docs/planning/Y1-CHARGING-PLAN.md): no BC1.1. A PC resets the bus
-        and is an SDP: 450 mA only with an allocation, the 70 mA floor otherwise; the CHRDET change is consumed.
-        (A source that does not reset the bus is the non-standard wall-charger path, covered in test_charger.)"""
+        """innioasis,usb-budget-source (Y1, docs/planning/Y1-CHARGING-PLAN.md): a PC that has reset
+        the bus is an SDP: 450 mA only with an allocation, the 70 mA floor otherwise; the CHRDET change is consumed.
+        (Every other source is covered in test_charger.)"""
         run_c(self.fixture() + r'''
 static unsigned selector_now(void){return regs[8/2]&15;}
 int main(void){
- struct y2_charger c;reset();charger(&c);c.budget_source=true;c.wall_detect_ms=3000;c.charge_ceiling_ua=450000;
+ struct y2_charger c;reset();charger(&c);c.budget_source=true;c.wall_detect_ms=3000;c.charge_ceiling_ua=1000000;
  /* A PC resets the bus (SDP) but has not configured the gadget yet: the floor only. */
  host_reset=1;source_kind=0;supply.budget=-1;regs[0]|=0x20;c.source_changed=true;clock_ms+=1000;y2_charger_run(&c);
  assert(c.source==Y2_SOURCE_SDP && c.source_valid && !c.source_changed && !c.fault);

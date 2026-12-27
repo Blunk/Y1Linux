@@ -57,7 +57,8 @@ EXPECTED = [
     'compatible = "innioasis,y1-usb-input";',
     'compatible = "innioasis,y2-mt6323-charger";',
     'innioasis,usb-budget-source;',
-    'innioasis,max-charge-current-microamp = <0x6ddd0>;',
+    'innioasis,nonstandard-full-current;',
+    'innioasis,max-charge-current-microamp = <0xf4240>;',
     'compatible = "mediatek,mt6323-pwrc";',
     # Display, backlight and GPU (docs/planning/Y1-DISPLAY-PLAN.md, Y1-BACKLIGHT-PLAN.md, Y1-REBORN-PLAN.md).
     'compatible = "mediatek,mt6572-dsi";',

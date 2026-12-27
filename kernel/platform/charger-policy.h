@@ -39,6 +39,10 @@
  * it); Full still needs the >= 4.07 V rest. As stock BAT_TopOffModeAction, the
  * 3-h top-off budget ends a finishing cycle as complete, not as a fault. */
 #define Y2_FINISH_STEP_UA 200000U
+/* Above 650 mA (an owner ceiling; the Y1's 1000 mA) the pack reaches 4.175 V under load well before it is
+ * full: step to the 450 mA profile first instead of finishing the rest at 200 mA. */
+#define Y2_FINISH_FAST_UA 650000U
+#define Y2_FINISH_FAST_STEP_UA 450000U
 #define Y2_PLATEAU_RISE_UV 5000
 #define Y2_PLATEAU_SECONDS 600
 #define Y2_STOCK_RECHARGE_UV 4110000
@@ -275,7 +279,8 @@ static inline int y2_charge_termination(struct y2_charge_cycle *c,
 			}
 		} else if (active && c->charge_ua > Y2_FINISH_UA) {
 			/* A target sample above 70 mA steps the finish stage down. */
-			c->finish = c->charge_ua > Y2_FINISH_STEP_UA ? Y2_FINISH_STEP_UA : Y2_FINISH_UA;
+			c->finish = c->charge_ua > Y2_FINISH_FAST_UA ? Y2_FINISH_FAST_STEP_UA :
+				c->charge_ua > Y2_FINISH_STEP_UA ? Y2_FINISH_STEP_UA : Y2_FINISH_UA;
 			c->taper_samples = 0;
 			c->plateau_uv = 0;
 			return 1;

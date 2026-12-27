@@ -66,6 +66,13 @@ sustained high-current wall charging, which makes the higher selectors thermally
 the real limit is the die or the cell is not known without a pack sensor; that is why the ladder uses the stock
 PMIC trip points and why the ramp tool stops at 55 C.
 
+## The Innioasis Y1
+
+The Y1 sets the owner ceiling to 1000 mA in its device tree (owner decision 2026-12-27; Y1 stock's wall-charger
+request) and corrects BC1.1 by what the USB bus says:
+[Y1 charge-mode plan §11](../planning/Y1-CHARGE-MODE-PLAN.md). With a ceiling above 650 mA on either player, the
+first 4.175 V sample steps to 450 mA before the 200 and 70 mA finish steps.
+
 ## Measurement
 
 `charging_state` reports three separate quantities: the stock request (`stock_request_ua`), the programmed selector

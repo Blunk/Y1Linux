@@ -47,8 +47,8 @@ enum y2_charge_fault {
 };
 struct y2_charger {
 	struct device *dev;
-	/* innioasis,usb-budget-source (Y1): no BC1.1; every source is a PC port whose
-	 * current follows the gadget's configured budget (y2_usb_charge_allocation). */
+	/* innioasis,usb-budget-source (Y1): a PC port's current follows the gadget's
+	 * configured budget (y2_usb_charge_allocation), and the USB bus corrects BC1.1. */
 	bool budget_source;
 	struct regmap *map;
 	void __iomem *rgu;
@@ -78,11 +78,14 @@ struct y2_charger {
 	bool source_valid, source_changed;
 	u64 source_retry_ms;
 	unsigned source_retries;
-	/* Budget-source (Y1) wall-charger heuristic: when this source first began to
-	 * be classified, and how long to wait for a host bus reset before deciding a
-	 * source that has not reset the bus is a non-standard wall charger. */
-	u64 wall_probe_start_ms;
+	/* Budget source: when the source was classified, and how long a PC port may
+	 * take to reset the bus before it is taken for one without a PC behind it. */
+	u64 bus_wait_start_ms;
 	unsigned wall_detect_ms;
+	bool port_silent;
+	/* innioasis,nonstandard-full-current: a nonstandard charger is charged as a
+	 * dedicated one, as stock does, instead of at 450 mA (source-policy.h). */
+	bool nonstandard_full;
 	int irq;
 };
 
@@ -210,36 +213,11 @@ static int y2_wait_source(void *context, unsigned ms)
 	return ret ? ret : value & BIT(5) ? 0 : -ENODEV;
 }
 
-static int y2_charger_detect(struct y2_charger *c)
+/* One BC1.1 pass. The USB driver lends D+/D- between begin and end. */
+static int y2_charger_bc11(struct y2_charger *c)
 {
 	struct y2_bc11_io io = { .pmic = c->io, .wait_source = y2_wait_source };
 	int ret, release;
-	ret = y2_charger_inhibit(c);
-	if (ret) return ret;
-	y2_usb_source_invalidate();
-	if (c->budget_source) {
-		/* No BC1.1 on the Y1. Tell a PC from a dumb charger by the bus: a PC
-		 * resets the bus (OTG B_PERIPHERAL) within moments of attach, a wall
-		 * charger or power bank never does. A PC is an SDP (the gadget budget,
-		 * 450 mA once configured, the 70 mA floor until then). A source that has
-		 * not reset the bus within wall_detect_ms is a non-standard wall source,
-		 * charged at the validated 450 mA class ceiling instead of the 70 mA
-		 * floor (source-policy.h; the Y1's 450 mA owner ceiling caps it there).
-		 * Until one of the two is decided, stay inhibited and retry: the 1 s poll
-		 * re-enters here, and a reset wakes the charger through the input notifier.
-		 * Each classification, like a BC1.1 pass, consumes the CHRDET change. */
-		u64 now_ms = ktime_to_ms(ktime_get_boottime());
-		if (!c->wall_probe_start_ms) c->wall_probe_start_ms = now_ms;
-		WRITE_ONCE(c->source_changed, false);
-		if (y2_usb_host_reset_seen())
-			c->source = Y2_SOURCE_SDP;
-		else if (now_ms - c->wall_probe_start_ms >= c->wall_detect_ms)
-			c->source = Y2_SOURCE_NONSTANDARD;
-		else
-			return -EAGAIN;
-		c->source_valid = true;
-		return 0;
-	}
 	ret = y2_usb_bc11_begin();
 	if (ret) return ret;
 	WRITE_ONCE(c->source_changed, false);
@@ -247,12 +225,64 @@ static int y2_charger_detect(struct y2_charger *c)
 	if (!ret && READ_ONCE(c->source_changed)) ret = -EAGAIN;
 	release = y2_usb_bc11_end(!ret &&
 		(c->source == Y2_SOURCE_SDP || c->source == Y2_SOURCE_CDP));
-	if (!ret) ret = release;
-	if (!ret) {
-		c->source_valid = true;
-		dev_info(c->dev, "BC1.1 source=%u; charging independent of gadget configuration\n", c->source);
+	return ret ? ret : release;
+}
+
+/* Budget source (Y1): BC1.1, except for a host that has already reset the bus:
+ * that is a PC, and a pass would only drop its connection. Without a usable
+ * pass the source starts as a PC port, and the bus alone decides what it is
+ * (y2_charger_follow_bus), so a failing detector never stops charging. */
+static int y2_charger_detect_budget(struct y2_charger *c)
+{
+	int ret;
+	if (y2_usb_host_reset_seen()) {
+		WRITE_ONCE(c->source_changed, false);
+		c->source = Y2_SOURCE_SDP;
+		return 0;
 	}
-	return ret;
+	ret = y2_charger_bc11(c);
+	if (!ret) return 0;
+	if (y2_wait_source(c, 0)) return -ENODEV;
+	if (READ_ONCE(c->source_changed) || ++c->source_retries < Y2_SOURCE_RETRIES)
+		return -EAGAIN;
+	dev_warn(c->dev, "BC1.1 not usable (%d): the USB bus alone tells a PC from a charger\n", ret);
+	c->source = Y2_SOURCE_SDP;
+	return 0;
+}
+
+/* Budget source (Y1): what the bus says after the classification. A host that
+ * resets it is a PC, whatever the comparators read. A PC port that has not reset
+ * it within wall_detect_ms is a charger with odd data lines or a PC that is off:
+ * it gets a port's 450 mA without a configuration, not the 70 mA floor. */
+static void y2_charger_follow_bus(struct y2_charger *c)
+{
+	enum y2_source_type source = c->source;
+	u64 now_ms = ktime_to_ms(ktime_get_boottime());
+	if (y2_usb_host_reset_seen()) {
+		c->port_silent = false;
+		if (source != Y2_SOURCE_CDP) source = Y2_SOURCE_SDP;
+	} else if (source == Y2_SOURCE_SDP && now_ms - c->bus_wait_start_ms >= c->wall_detect_ms) {
+		c->port_silent = true;
+	}
+	if (source == c->source) return;
+	dev_info(c->dev, "USB bus: source %u is %u\n", c->source, source);
+	c->source = source;
+}
+
+static int y2_charger_detect(struct y2_charger *c)
+{
+	int ret;
+	ret = y2_charger_inhibit(c);
+	if (ret) return ret;
+	y2_usb_source_invalidate();
+	ret = c->budget_source ? y2_charger_detect_budget(c) : y2_charger_bc11(c);
+	if (ret) return ret;
+	c->source_valid = true;
+	c->port_silent = false;
+	c->bus_wait_start_ms = ktime_to_ms(ktime_get_boottime());
+	dev_info(c->dev, "charger source=%u; %s\n", c->source, c->budget_source ?
+		 "a PC port follows the gadget's budget" : "charging independent of gadget configuration");
+	return 0;
 }
 
 static unsigned y2_charger_target(struct y2_charger *c)
@@ -262,8 +292,13 @@ static unsigned y2_charger_target(struct y2_charger *c)
 	 * 70 mA below LK's 3.2 V boot threshold; the source allowance, class,
 	 * thermal and owner limits all still apply. Full userspace stays out until
 	 * an explicit, adequately powered boot. */
-	unsigned target = y2_charge_decide(&c->decision, c->source, c->input_ua, c->uv,
-					   c->thermal_level, c->charge_ceiling_ua);
+	enum y2_source_type source = c->source;
+	int allocated_ua = c->input_ua;
+	unsigned target;
+	if (source == Y2_SOURCE_NONSTANDARD && c->nonstandard_full) source = Y2_SOURCE_DCP;
+	if (c->port_silent && allocated_ua < 0) allocated_ua = 0;
+	target = y2_charge_decide(&c->decision, source, allocated_ua, c->uv,
+				  c->thermal_level, c->charge_ceiling_ua);
 	/* 28/29: the finish stage caps the current (charger-policy.h). */
 	if (c->cycle.finish && target > (unsigned)c->cycle.finish) target = c->cycle.finish;
 	return target;
@@ -302,7 +337,6 @@ static void y2_charger_run(struct y2_charger *c)
 		c->source = Y2_SOURCE_UNKNOWN;
 		y2_usb_source_invalidate();
 		c->source_retries = 0;
-		c->wall_probe_start_ms = 0;
 		if (!y2_charger_inhibit(c) && !y2_charger_sample_fault(c) &&
 		    c->uv < Y2_CHARGE_UV) {
 			/* Only verified removal, engine-off and recovered safety inputs
@@ -330,10 +364,7 @@ static void y2_charger_run(struct y2_charger *c)
 	c->fault |= y2_charger_sample_fault(c);
 	if (c->cycle.timed_out) c->fault |= Y2_FAULT_TIMEOUT;
 	if (c->fault || c->behaviour == POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE) goto inhibit;
-	if (READ_ONCE(c->source_changed)) {
-		c->source_valid = false;
-		c->wall_probe_start_ms = 0;
-	}
+	if (READ_ONCE(c->source_changed)) c->source_valid = false;
 	if (!c->source_valid) {
 		ret = y2_charger_detect(c);
 		if (ret) {
@@ -350,6 +381,7 @@ static void y2_charger_run(struct y2_charger *c)
 		c->fault |= y2_charger_sample_fault(c);
 		if (c->fault || !c->online) goto inhibit;
 	}
+	if (c->budget_source) y2_charger_follow_bus(c);
 	/* Evaluate completion before changing the current or losing active state. */
 	c->cycle.charge_ua = c->active ? c->charge_ua : 0;
 	c->cycle.net_drop_uv = c->sense_drop_uv - c->sense_offset_uv;
@@ -880,11 +912,10 @@ static int y2_charger_probe(struct platform_device *pdev)
 	if (ret) return dev_err_probe(dev, ret, "charging inhibit\n");
 	c->charge_ceiling_ua = Y2_CHARGE_DEFAULT_CEILING_UA;
 	c->budget_source = device_property_read_bool(dev, "innioasis,usb-budget-source");
-	/* Budget source (no BC1.1): how long to wait for a host bus reset before a
-	 * source that has not reset the bus is treated as a non-standard wall
-	 * charger. A PC resets within moments; the default leaves headroom. */
+	/* Budget source: a PC resets the bus within moments; the default leaves headroom. */
 	c->wall_detect_ms = 3000;
 	of_property_read_u32(dev->of_node, "innioasis,wall-detect-ms", &c->wall_detect_ms);
+	c->nonstandard_full = device_property_read_bool(dev, "innioasis,nonstandard-full-current");
 	of_property_read_u32(dev->of_node, "innioasis,max-charge-current-microamp", &c->charge_ceiling_ua);
 	if (y2_cs_selector_exact(c->charge_ceiling_ua) < 0)
 		return dev_err_probe(dev, -EINVAL, "unsupported source-backed charge ceiling\n");
@@ -931,7 +962,7 @@ static int y2_charger_probe(struct platform_device *pdev)
 	WRITE_ONCE(c->stopping, false);
 	queue_delayed_work(c->wq, &c->work, msecs_to_jiffies(Y2_POLL_MS));
 	dev_info(dev, "stock-derived %s charging, selector table up to %u uA, ceiling %u uA, 4.175V; pack temp/SOC unavailable\n",
-		 c->budget_source ? "USB-budget (no BC1.1)" : "BC1.1", Y2_CHARGE_VENDOR_MAX_UA, c->charge_ceiling_ua);
+		 c->budget_source ? "BC1.1 and USB-budget" : "BC1.1", Y2_CHARGE_VENDOR_MAX_UA, c->charge_ceiling_ua);
 	return 0;
 }
 static const struct dev_pm_ops y2_charger_pm = {

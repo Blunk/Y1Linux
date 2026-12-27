@@ -88,7 +88,7 @@
     {
       "path": "drivers/phy/mediatek/phy-mtk-tphy.c",
       "base_sha256": "c57efe8f40fdaf6572805a0546d3fceef8c4028c402405a3f61264955d90051b",
-      "result_sha256": "6e21264ad9e348a8a7fd3a4f0530f47b0756240813bc4ec822272037532a14c0",
+      "result_sha256": "bc781284a06c86add3d20757df02f922c60a213f7a4e9d3f0e4102e7d744d2b6",
       "patch": "0015-mtk-tphy-force-session-valid.patch"
     },
     {
@@ -274,7 +274,7 @@
     {
       "path": "drivers/usb/musb/mediatek.c",
       "base_sha256": "33502cc67a3853560a26439fb93a81e034fdd519cb89ffb2dd0e9c2d069137f2",
-      "result_sha256": "95e3c9c8d70a8b2e60f5f4adbb7163742013b7c1f34e4edd787a516c08a3bb04",
+      "result_sha256": "f1d6c0234adc63d7a7915de21ff717676728a20e51f697a030726354f1b278f5",
       "patch": "0047-mtk-musb-vbus-clock-gate.patch"
     },
     {
@@ -398,12 +398,17 @@
     {
       "path": "drivers/power/supply/innioasis-mt6323-charger.c",
       "source": "kernel/platform/mt6323-charger.c",
-      "sha256": "d6f2de82f6c8f4676d7d37f7de83a4391a489777807addabc38792376ae8565c"
+      "sha256": "2c4f65d8d6e4da377b2d03e1dd232b3ec82eccf28d19fb547644e6a997fb1468"
+    },
+    {
+      "path": "include/linux/usb/y1-bc11.h",
+      "source": "kernel/y1/usb-bc11.h",
+      "sha256": "f72514c9447f85da3cbae0e667a4495768a2f538f2a7aeb94cfaa558673133e1"
     },
     {
       "path": "drivers/power/supply/y1-usb-source.c",
       "source": "kernel/y1/usb-source.c",
-      "sha256": "f8461b4ae9739adb0d1c6e511587a8f983730cb569cbeea312374707501167e1"
+      "sha256": "329c0baecc87a959986d5ed0202f3211463b55c07c7fddec49eb6eebf425e846"
     },
     {
       "path": "drivers/power/supply/power-math.h",
@@ -413,7 +418,7 @@
     {
       "path": "drivers/power/supply/charger-policy.h",
       "source": "kernel/platform/charger-policy.h",
-      "sha256": "9657f24f5ea9dd09546a07b0e0d31abaa5438b38a0075abab553976d237eeda5"
+      "sha256": "20054921f01951db7b811c152ad7dba5cf09960abc81aa5191b88304580469e3"
     },
     {
       "path": "drivers/power/supply/source-policy.h",
@@ -428,7 +433,7 @@
     {
       "path": "drivers/power/supply/source.h",
       "source": "kernel/platform/source.h",
-      "sha256": "b1684fcec7454f97ff315e43fc6480046c53ade8b1f7f4f2ad15a6fe31d4e83a"
+      "sha256": "5d2f82b237f66a52ae391f50e39f77fca02ea35e858dfc6d18a62084fb26384c"
     },
     {
       "path": "drivers/power/supply/charger-idle.h",

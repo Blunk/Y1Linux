@@ -6,7 +6,8 @@
 
 Status: stage A done; stage B approved and **charging works** on the owner's player (2026-11-05,
 [run 3](#13-stage-b-run-3--linux-charges-the-y1--2026-11-05): constant current at the 450 mA step, no
-fault). Open: the constant-voltage phase, termination at 4.175 V and the timers (a full supervised charge),
+fault). Wall chargers, BC1.1 and 1000 mA came later: [charge-mode plan §10–§11](Y1-CHARGE-MODE-PLAN.md).
+Open: the constant-voltage phase, termination at 4.175 V and the timers (a full supervised charge),
 deferred by the owner. Follows the
 [third test boot](../knowledge/y1-hardware.md#third-boot-result--2026-11-05) (PASS 2026-11-05: USB shell, read-only telemetry, charger input
 measured).

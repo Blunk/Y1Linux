@@ -10493,3 +10493,23 @@ stock WMT and HAL sequences read out). The owner says nothing yet about receptio
 
 **Gate decision:** source work and an owner test build; the tuner's first power-up on the owner's Y1 is part of
 that test. Not a release authorization.
+
+## Y1 charging above 450 mA (C2b): entry audit — 2026-12-27
+
+**Boundary:** a higher charge current (450 → 1000 mA) and BC1.1 detection on the Y1. Owner decision 2026-12-27.
+Plan: [Y1-CHARGE-MODE-PLAN.md §11](Y1-CHARGE-MODE-PLAN.md).
+
+**Evidence (origin, limits):** the owner's Y1: 450 mA from a PC (2026-11-05) and from a wall charger (2026-12-26,
+BOOTIMG `e127da8f…`, die 48.9 °C after two minutes, no fault). Stock 3.0.2 disassembly: 1000 mA for DCP and nonstandard,
+the BC1.1 sequence on PMIC `0x24`/`0x26` and the PHY switch. No cell rating, no pack temperature, no full charge
+observed on the Y1.
+
+| Area | State before | Plan / gap |
+| --- | --- | --- |
+| Detection | bus-reset rule only | the Y2's BC1.1 through the Y1's MUSB glue and T-PHY, corrected by the bus; host-tested, device NOT_RUN |
+| Current | 450 mA for all | 1000 mA for a wall or nonstandard charger, as stock; a PC port stays at 450 mA |
+| Heat | measured at 450 mA only | the shared die ladder; OWED: 30 supervised minutes at 1000 mA |
+| Full charge (C4) | open since 2026-11-05 | still open, now also through the new 450 mA finish step |
+| Latched stop fault | one refused PMIC write, 2026-11 | open; logged since C0, no recurrence recorded |
+
+**Gate decision:** source work and an owner test build. Not a release authorization: the device run comes first.
