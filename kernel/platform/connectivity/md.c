@@ -5,6 +5,7 @@
 #include <linux/fs.h>
 #include <linux/bitmap.h>
 #include <linux/firmware.h>
+#include <linux/delay.h>
 #include <linux/interrupt.h>
 #include <linux/iopoll.h>
 #include <linux/miscdevice.h>
@@ -13,6 +14,7 @@
 #include "conn.h"
 #include "calibration.h"
 #include "md-runtime.h"
+#include "md-release.h"
 #include "../spm.h"
 
 struct y2_md {
@@ -22,6 +24,7 @@ struct y2_md {
 	wait_queue_head_t wait;
 	atomic_t opened;
 	void __iomem *ccif, *rom, *smem, *wdt, *key, *vector, *enable;
+	void __iomem *topsm, *topsm_2g, *tdd;
 	int irq, error;
 	bool active, request, delivered, replied;
 	unsigned tx, rx, stage, served, generation, serial, packet_size, reply_size, opcode;
@@ -214,17 +217,57 @@ static bool md_unstarted(struct y2_conn *c)
 	       !readl(m->enable) && !readl(m->ccif) && !readl(m->ccif+4) &&
 	       !readl(m->ccif+0x10);
 }
+static void __iomem *md_release_reg(struct y2_md *m, unsigned address)
+{
+	if (address >= Y2_MD_TDD) return m->tdd + (address - Y2_MD_TDD);
+	if (address >= Y2_MD_TOPSM_2G) return m->topsm_2g + (address - Y2_MD_TOPSM_2G);
+	return m->topsm + (address - Y2_MD_TOPSM);
+}
+static unsigned md_release_read(void *context, unsigned address)
+{
+	void __iomem *reg = md_release_reg(context, address);
+	return address >= Y2_MD_TDD ? readw(reg) : readl(reg);
+}
+static void md_release_write(void *context, unsigned address, unsigned value)
+{
+	void __iomem *reg = md_release_reg(context, address);
+	if (address >= Y2_MD_TDD) writew(value, reg);
+	else writel(value, reg);
+	mb(); /* the vendor's mt65xx_reg_sync_write: each step lands before the next */
+}
+static void md_release_delay(unsigned us) { udelay(us); }
+/* LK's never-started MD1 off, its request for the 26 MHz source first (md-release.h). Only
+ * before a sleep: at a radio start the firmware runs next and takes the request back itself. */
+static int md_unstarted_off(struct y2_conn *c)
+{
+	const struct y2_spm_io io = { .context = c->md, .read = md_release_read,
+		.write = md_release_write, .delay = md_release_delay };
+	int halt = y2_md_release(&io), ret = y2_spm_unstarted_md_off();
+	dev_info(c->dev, "MD1 never started: requests released halt=%d poweroff=%d clock_request=%d\n",
+		 halt, ret, y2_spm_md_clock_request());
+	return ret;
+}
 /* F87 (Y2Linux #197, Y2Reborn #326): only the first radio start used to turn LK's
  * MD1 off, so a player without radio firmware, or with its radios off since the
  * start, entered system sleep with it powered. Caller holds the lifecycle lock. */
 int y2_md_park(struct y2_conn *c)
 {
-	int ret;
+	int ret, powered;
 	if (c->calibrated || c->md_owned || c->md_parked) return 0;
-	ret = y2_spm_radio_status(1);
-	if (ret <= 0) return ret;
-	if (!md_unstarted(c)) return -EBUSY;
-	ret = y2_spm_unstarted_md_off();
+	powered = y2_spm_radio_status(1);
+	if (powered < 0) return powered;
+	if (!powered) {
+		/* Off, but still asking for the clock: its controllers need power to take that back. */
+		ret = y2_spm_md_clock_request();
+		if (ret <= 0) return ret;
+		ret = y2_spm_radio_power(1, 1);
+		if (ret) { y2_spm_unstarted_md_off(); return ret; }
+	}
+	if (!md_unstarted(c)) {
+		if (!powered) y2_spm_unstarted_md_off();
+		return -EBUSY;
+	}
+	ret = md_unstarted_off(c);
 	if (!ret) c->md_parked = true;
 	return ret;
 }
@@ -306,8 +349,10 @@ int y2_md_probe(struct platform_device *pdev, struct y2_conn *c)
 	struct y2_md *m = devm_kzalloc(c->dev, sizeof(*m), GFP_KERNEL); int ret;
 	if (!m) return -ENOMEM;
 	m->conn = c; c->md = m; mutex_init(&m->packet_lock); init_waitqueue_head(&m->wait);
-	const char *names[] = {"ccif","md-rom","md-smem","md-wdt","md-key","md-vector","md-enable"};
-	void __iomem **maps[] = {&m->ccif,&m->rom,&m->smem,&m->wdt,&m->key,&m->vector,&m->enable};
+	const char *names[] = {"ccif","md-rom","md-smem","md-wdt","md-key","md-vector","md-enable",
+			       "md-topsm","md-topsm-2g","md-tdd"};
+	void __iomem **maps[] = {&m->ccif,&m->rom,&m->smem,&m->wdt,&m->key,&m->vector,&m->enable,
+				 &m->topsm,&m->topsm_2g,&m->tdd};
 	for (unsigned i = 0; i < ARRAY_SIZE(names); i++) {
 		*maps[i] = devm_platform_ioremap_resource_byname(pdev, names[i]);
 		if (IS_ERR(*maps[i])) return PTR_ERR(*maps[i]);

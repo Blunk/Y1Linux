@@ -375,6 +375,7 @@ static int validate_resources(struct platform_device *pdev)
 		{"ccif",0x1020a000,0x200}, {"md-rom",0xbe000000,0x1600000}, {"md-smem",0xbf600000,0x1c4000},
 		{"md-wdt",0x20050000,4}, {"md-key",0x2019379c,4}, {"md-vector",0x20190000,4},
 		{"md-enable",0x20195488,4}, {"wifi",0x180f0000,0x5c},
+		{"md-topsm",0x20030000,0x8c0}, {"md-topsm-2g",0x23010000,0x8c0}, {"md-tdd",0x24000000,0x10},
 	};
 	struct device_node *node; struct resource memory; int ret;
 	for (unsigned i=0;i<ARRAY_SIZE(ranges);i++) {
