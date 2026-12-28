@@ -2,9 +2,10 @@
   "schema": 1,
   "id": "hello",
   "name": "Hello",
-  "version": "1",
-  "api": 1,
+  "version": "2",
+  "api": 2,
   "role": "app",
   "exec": "hello",
-  "description": "The starter program: a number the wheel turns."
+  "description": "The starter app: a number the wheel turns.",
+  "permissions": []
 }

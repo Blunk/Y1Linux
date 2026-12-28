@@ -1,11 +1,14 @@
-# make CC=arm-linux-gcc DRM_INCLUDE=<sysroot>/usr/include/libdrm
+# The image's launcher (buildroot/package/y2-home) and the examples: make CC=arm-linux-gnueabihf-gcc
+# An app of its own is built by ./y2app.
 CFLAGS ?= -Os
-DRM_INCLUDE ?= /usr/include/libdrm
-FLAGS = -std=gnu11 -Wall -Wextra -Werror -I$(DRM_INCLUDE)
+FLAGS = -std=gnu11 -Wall -Wextra -Werror
+LIBRARY = c/y2player.c c/y2draw.c c/y2system.c c/y2ui.c
+APPS = hello launcher metronome reader news
 
-.PHONY: all hello launcher clean
-all: hello launcher
-hello launcher:
-	$(CC) $(CFLAGS) $(FLAGS) $@/$@.c c/y2program.c $(LDFLAGS) -ldrm -o $@/$@
+.PHONY: all clean $(APPS)
+all: $(APPS)
+$(APPS):
+	$(CC) $(CFLAGS) $(FLAGS) -Ic -ffunction-sections -fdata-sections $@/$@.c $(LIBRARY) $(LDFLAGS) \
+		-Wl,--gc-sections -lm -ldl -o $@/$@
 clean:
-	rm -f hello/hello launcher/launcher
+	rm -f $(foreach app,$(APPS),$(app)/$(app))

@@ -1,7 +1,7 @@
 /* A small home: opens the programs on the player and installs those in an Apps folder. An image without Reborn starts it.
  * SPDX-License-Identifier: MIT */
 #define _GNU_SOURCE
-#include "../c/y2program.h"
+#include "y2program.h"
 #include <glob.h>
 #include <stdio.h>
 #include <stdlib.h>

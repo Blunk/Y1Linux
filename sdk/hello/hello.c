@@ -1,6 +1,6 @@
-/* The smallest complete program: a number the wheel turns. Copy this folder to start your own.
+/* The smallest complete app: a number the wheel turns. y2app new copies it to start your own.
  * SPDX-License-Identifier: MIT */
-#include "../c/y2program.h"
+#include "y2program.h"
 #include <stdio.h>
 
 static void draw(y2_program *p, int number) {
@@ -9,7 +9,7 @@ static void draw(y2_program *p, int number) {
     y2_fill(p, 0, 0, y2_width(p), y2_height(p), 0x101418);
     y2_text(p, 32, 40, "Hello from Y2Linux", 0xffffff);
     y2_text(p, 32, 110, text, 0x4fd1c5);
-    y2_text(p, 32, y2_height(p) - 70, "Turn the wheel. Hold Back to leave.", 0x8a949e);
+    y2_text_sized(p, 32, y2_height(p) - 50, "Turn the wheel. Hold Back to leave.", 0x8a949e, Y2_SMALL);
     y2_present(p);
 }
 int main(void) {
