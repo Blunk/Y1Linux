@@ -1210,7 +1210,23 @@ int main(void) {
         # Before a sleep the requests are released first; a radio start leaves that to the firmware.
         self.assertNotIn('md_unstarted_off(c)', calibrate)
         off = function(source, 'md_unstarted_off')
-        self.assertLess(off.index('y2_md_release(&io)'), off.index('y2_spm_unstarted_md_off()'))
+        steps = [off.index(s) for s in ('y2_md_release(&io)', 'md_wait_request_dropped()', 'y2_spm_unstarted_md_off()')]
+        self.assertEqual(steps, sorted(steps), 'power goes only after the request had time to fall')
+        run_c(r'''
+#include <assert.h>
+#include <errno.h>
+static int falls_after, slept, error;
+static int y2_spm_md_clock_request(void) { return error ? error : slept < falls_after; }
+static void msleep(unsigned ms) { slept += ms; }
+''' + function(source, 'md_wait_request_dropped') + r'''
+int main(void) {
+ assert(md_wait_request_dropped() == 0 && !slept);
+ falls_after = 40; assert(md_wait_request_dropped() == 40);
+ slept = 0; falls_after = 1000000; assert(md_wait_request_dropped() == -ETIMEDOUT && slept <= 1005);
+ error = -EIO; slept = 0; assert(md_wait_request_dropped() == 0 && !slept);
+ return 0;
+}
+''')
         # Before the sleep, under the lifecycle lock, and never a reason to refuse it.
         suspend = function((ROOT/'kernel/platform/connectivity/core.c').read_text(), 'suspend')
         self.assertRegex(suspend, r'mutex_lock\(&c->lifecycle\);\s+ret=y2_md_park\(c\);\s+mutex_unlock')

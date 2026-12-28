@@ -236,15 +236,30 @@ static void md_release_write(void *context, unsigned address, unsigned value)
 	mb(); /* the vendor's mt65xx_reg_sync_write: each step lands before the next */
 }
 static void md_release_delay(unsigned us) { udelay(us); }
+/* The request falls some time after the release, and only while MD1 still has power: cut before,
+ * it stays raised for good (test build 329). The vendor's md_power_off() waits up to 1 s too.
+ * Returns the milliseconds waited, -ETIMEDOUT when it is still raised. */
+static int md_wait_request_dropped(void)
+{
+	int waited;
+	for (waited = 0; waited <= 1000; waited += 5) {
+		if (y2_spm_md_clock_request() <= 0) return waited;
+		msleep(5);
+	}
+	return -ETIMEDOUT;
+}
 /* LK's never-started MD1 off, its request for the 26 MHz source first (md-release.h). Only
  * before a sleep: at a radio start the firmware runs next and takes the request back itself. */
 static int md_unstarted_off(struct y2_conn *c)
 {
 	const struct y2_spm_io io = { .context = c->md, .read = md_release_read,
 		.write = md_release_write, .delay = md_release_delay };
-	int halt = y2_md_release(&io), ret = y2_spm_unstarted_md_off();
-	dev_info(c->dev, "MD1 never started: requests released halt=%d poweroff=%d clock_request=%d\n",
-		 halt, ret, y2_spm_md_clock_request());
+	int halt = y2_md_release(&io), waited = md_wait_request_dropped(), ret;
+	unsigned mask = readl(c->md->topsm + Y2_TOPSM_REQ_MASK);
+	unsigned mask_2g = readl(c->md->topsm_2g + Y2_TOPSM_REQ_MASK);
+	ret = y2_spm_unstarted_md_off();
+	dev_info(c->dev, "MD1 never started: requests released halt=%d waited_ms=%d mask=%#x/%#x poweroff=%d clock_request=%d\n",
+		 halt, waited, mask, mask_2g, ret, y2_spm_md_clock_request());
 	return ret;
 }
 /* F87 (Y2Linux #197, Y2Reborn #326): only the first radio start used to turn LK's
