@@ -375,6 +375,7 @@ impl<'s> Running<'s> {
             }
             Request::File(name) => self.file(client, name),
             Request::Sound => self.sound(client, Sound::start),
+            Request::SoundOff => self.sound(client, Sound::stop),
             Request::Volume(change) => self.sound(client, |sound| sound.change(change)),
             Request::Status(id) => {
                 let status = self.status();

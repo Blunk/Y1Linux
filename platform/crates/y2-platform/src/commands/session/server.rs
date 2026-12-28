@@ -57,6 +57,7 @@ pub enum Request {
     File(String),
     /// The output on, at the app's volume.
     Sound,
+    SoundOff,
     Volume(i32),
     /// A platform request with its id, to answer with [`Server::result`].
     Status(Value),
@@ -115,6 +116,7 @@ impl Request {
             ("home", _) => Request::Home,
             ("file", _) => Request::File(line.path),
             ("sound", _) => Request::Sound,
+            ("sound_off", _) => Request::SoundOff,
             ("volume", _) => Request::Volume(line.change),
             _ => Request::Unknown,
         }
@@ -131,7 +133,11 @@ impl Request {
     /// Whether an isolated app may ask it at all.
     pub fn open_to_apps(&self) -> bool {
         match self {
-            Request::File(_) | Request::Sound | Request::Volume(_) | Request::Close => true,
+            Request::File(_)
+            | Request::Sound
+            | Request::SoundOff
+            | Request::Volume(_)
+            | Request::Close => true,
             Request::Open(_)
             | Request::Home
             | Request::Status(_)

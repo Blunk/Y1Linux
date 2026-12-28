@@ -89,8 +89,9 @@ impl Sound {
     /// `sound`: the output that fits now, at the app's volume. The level and the volume are set
     /// before the output is on; one that can't be set leaves it off.
     pub fn start(&mut self) -> Heard {
-        let plugged = self.root.read("/run/y2/hardware/headphone-state");
-        let output = if plugged.is_some_and(|state| state.trim() == "0") {
+        // "state=0 empty_reads=…"; -1, or no answer, is the quieter one of the two.
+        let jack = self.root.read("/run/y2/hardware/headphone-state");
+        let output = if jack.is_some_and(|jack| jack.split_whitespace().next() == Some("state=0")) {
             Output::Speaker
         } else {
             Output::Headphones
@@ -103,6 +104,14 @@ impl Sound {
             let ready =
                 self.quiet() && self.set("HP Output Level", "Low") && self.set_master(output);
             self.output = (ready && self.set(pin, "on")).then_some(output);
+        }
+        self.heard()
+    }
+
+    /// `sound_off`: it plays nothing for now; the amplifier rests.
+    pub fn stop(&mut self) -> Heard {
+        if self.output.is_some() {
+            self.quiet();
         }
         self.heard()
     }
@@ -129,9 +138,7 @@ impl Sound {
 
     /// The app is gone: the outputs off, its volume kept for the next one.
     pub fn end(mut self) -> Result<(), Failure> {
-        if self.output.is_some() {
-            self.quiet();
-        }
+        self.stop();
         if self.volume == self.kept {
             return Ok(());
         }
@@ -168,9 +175,10 @@ mod tests {
     #[test]
     fn an_output_goes_on_last_and_never_loud() {
         let fixture = Fixture::new();
-        fixture
-            .mkdir("/data/system/platform")
-            .put("/run/y2/hardware/headphone-state", "1\n");
+        fixture.mkdir("/data/system/platform").put(
+            "/run/y2/hardware/headphone-state",
+            "state=1 empty_reads=4 speaker_offs=0\n",
+        );
         let root = Root::fixture(fixture.path("/"))
             .with_runner(std::sync::Arc::new(Scripted::responding(|_, _| done(true))));
         let mut sound = Sound::new(&root);
@@ -205,9 +213,43 @@ mod tests {
     }
 
     #[test]
+    fn the_speaker_plays_when_nothing_is_plugged_in_and_rests_when_told() {
+        let fixture = Fixture::new();
+        fixture.put(
+            "/run/y2/hardware/headphone-state",
+            "state=0 empty_reads=4 speaker_offs=0\n",
+        );
+        let root = Root::fixture(fixture.path("/"))
+            .with_runner(std::sync::Arc::new(Scripted::responding(|_, _| done(true))));
+        let mut sound = Sound::new(&root);
+        assert_eq!(sound.start().output, Some(Output::Speaker));
+        assert_eq!(
+            set(&root)[3..],
+            ["Master Playback Volume 177,177", "Speaker Switch on"]
+        );
+        // Plugged in: the headphones, and the speaker is off before.
+        fixture.put(
+            "/run/y2/hardware/headphone-state",
+            "state=1 empty_reads=5\n",
+        );
+        assert_eq!(sound.start().output, Some(Output::Headphones));
+        assert_eq!(set(&root)[6], "Speaker Switch off");
+        assert_eq!(sound.stop().output, None);
+        assert_eq!(
+            set(&root)[10..],
+            ["Headphone Switch off", "Speaker Switch off"]
+        );
+        sound.stop();
+        assert_eq!(set(&root).len(), 12, "it is off already");
+    }
+
+    #[test]
     fn a_volume_that_cannot_be_set_leaves_the_output_off() {
         let fixture = Fixture::new();
-        fixture.put("/run/y2/hardware/headphone-state", "0\n");
+        fixture.put(
+            "/run/y2/hardware/headphone-state",
+            "state=0 empty_reads=4 speaker_offs=0\n",
+        );
         let root = Root::fixture(fixture.path("/")).with_runner(std::sync::Arc::new(
             Scripted::responding(|argv, _| done(!argv[5].contains("Master"))),
         ));
