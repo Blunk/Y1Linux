@@ -1,6 +1,6 @@
 # Apps: other programs on your player
 
-Status: **new after Beta 9.3.73.** Beta 9.3.73 and older don't have it. Tried on one player so far.
+Status: **new in Beta 9.3.76.** Beta 9.3.73 and older don't have it. Tried on one player so far.
 
 Reborn, the music player, is one program on Y2Linux. You can put others beside it: a game, a reader, a tool, or a
 different start screen in place of Reborn. Updates keep what you installed.
