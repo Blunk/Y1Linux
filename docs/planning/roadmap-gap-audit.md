@@ -10077,3 +10077,27 @@ no build or flash in this audit.
 
 **Gate decision:** source work in one test build; device checks in the plan before publishing. Phase 2 (the
 bad-sleep fix) waits for a report from a bad boot with the 1c fields.
+
+## Skin store before 1.0: scope audit — 2026-12-28
+
+**Boundary:** a new user feature inside the 1.0 feature freeze, by the owner's decision ("i want this before version
+1.0"): downloading community skins on the player, a gallery and a submission page on the existing website, no server. No
+hardware, kernel, memory-layout, partition or platform-API change. Host work only; no device access, build or flash in
+this audit.
+
+| Area | Before | Now |
+| --- | --- | --- |
+| Skins on the player | shipped, or copied by hand | also downloaded into `Skins`, from a list signed with Ed25519 (Reborn `docs/SKIN-STORE.md`) |
+| Network | radio, Last.fm, updates, reports | + HTTPS to GitHub Pages through `curl`, only while Get Skins is open |
+| SD card | written in windows for playlists, Wi-Fi Share | the same window for installing or removing a skin that lies there |
+| Memory | film texture used by films | also shows a store picture (480 × 360), only while no film is loaded |
+| Sleep | busy: scan, tasks | + a skin download (at most 8 MB; a stalled one ends after 20 s) |
+| Start | a skin that ends Reborn ends every start | held back after two starts that lasted under 20 s |
+| Shipped skins | 22 | unchanged in the first release with the store; dropping them is a later release of its own |
+
+**Device checks owed before publishing:** download, use, update and remove on Internal Storage and on an SD card; the time
+to unpack and load the largest skin; pictures on the real renderer; Wi-Fi lost during a download; screen off during a
+download; a normal power-off right after the start (the start guard must not count it).
+
+**Gate decision:** source work on the branch `skin-store` in both repositories. A test build, publishing and dropping the
+shipped skins are the owner's decisions.

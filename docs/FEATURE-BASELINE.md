@@ -96,6 +96,9 @@ features that are in releases but tried on few players; they get Fixes, not grow
 
 **Look and feel**
 - The shipped skins, Reborn's own look and Reborn Light; skins copied into `Skins`.
+- **Early:** the skin store (**Get Skins**, the gallery and submission on the website), added before 1.0 by the owner's
+  decision of 2026-12-28 ([how it works](https://github.com/SchulzCode/Y2Reborn/blob/main/docs/SKIN-STORE.md)). No
+  ratings, accounts or uploads from the player.
 - Home order, Cover Flow on/off, wrap-around lists, wheel click, haptic ticks, button layouts (In Menus, On Now
   Playing, Screen Off), Hold Time, Smooth Scrolling, brightness and Screen Off After.
 
