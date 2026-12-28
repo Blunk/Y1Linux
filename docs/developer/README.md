@@ -1,8 +1,8 @@
 # Developing for Y2Linux
 
-Status: 2026-12-27. **[Writing a program for Y2Linux](PROGRAMS.md)** covers apps and homes: the SDK, the
-manifest, installing, starting and ending. Programs run as root; there is no permission system. This page
-describes the platform's other interfaces.
+Status: 2026-12-29. **[Make an app](APP-GUIDE.md)** is the guide to the SDK, from an empty folder to the
+store. [Programs on Y2Linux](PROGRAMS.md) is the contract underneath: manifest, permissions, isolation, the session
+socket, homes. This page describes the platform's other interfaces.
 
 ## Start here
 

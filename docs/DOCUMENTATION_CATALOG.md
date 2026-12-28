@@ -503,6 +503,8 @@ Indexed pages: **392**. Explicit scope notices: **229**.
 | [1.0 release readiness audit](planning/V1-RELEASE-READINESS.md) | What stands between the betas and a 1.0 (2026-10-17/18) |
 | [1.0 code review](planning/V1-CODE-REVIEW.md) | Six area reviews: bugs B1–B8, fixes, coverage |
 | [Programs on Y2Linux](planning/PROGRAMS-PLAN.md) | Design, owner decision and player results |
+| [Apps for everyone](planning/APP-PLATFORM-PLAN.md) | Plan: isolation, permissions, SDK 2, app store |
+| [Make an app](developer/APP-GUIDE.md) | Guide to the SDK, from an empty folder to the store |
 | [Writing a program for Y2Linux](developer/PROGRAMS.md) | Source contract |
 | [Developing for Y2Linux](developer/README.md) | Developer entry page |
 | [POWER-FINAL-33 — Reborn skins (themes)](validation/Y2-PLATFORM-V1-POWER-FINAL-33.md) | Installed candidate report |

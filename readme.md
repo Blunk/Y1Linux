@@ -54,7 +54,7 @@ Last.fm and twenty-two skins. Once it's installed, the player updates itself ove
 **Apps**
 - Reborn is one program on Y2Linux, and you can add others: copy an app's folder into **Apps** on Internal Storage or
   the SD card, then open **Home > Apps** ([guide](docs/APPS.md)). An app can even start in place of Reborn.
-- Make your own with a small C library and a one-page example ([how](docs/developer/PROGRAMS.md)).
+- Make your own with a small C library and try it on your computer ([how](docs/developer/APP-GUIDE.md)).
 
 **Everyday**
 - Copy music over USB (MTP) from Windows, macOS or Linux at about 30 MB/s; the player charges at the same time.
@@ -153,7 +153,7 @@ calibration and factory partitions untouched. A Y2 with a different board, stora
 | Main components | GCC 15.3 / glibc 2.44, Mesa 26.2.4, FFmpeg 9.0.2, BlueZ 5.87, OpenSSL 4.0.3 |
 | Images built from | Y2Linux `23e25318`, Y2Reborn `759de83a` ([Beta 9.3.79 report](docs/validation/Y2-LINUX-1.0-BETA-9.3.79.md); every earlier release report is listed in the [documentation catalog](docs/DOCUMENTATION_CATALOG.md)) |
 
-- **[Write a program for Y2Linux](docs/developer/PROGRAMS.md)**: an app, or a start screen in place of Reborn. It needs no
+- **[Make an app for Y2Linux](docs/developer/APP-GUIDE.md)**: an app, or a start screen in place of Reborn. It needs no
   change here and no pull request.
 - **[Build from source](docs/BUILDING.md)**: host setup, the build, the first-install package and releases.
 - **[How to contribute](CONTRIBUTING.md)**: until 1.0 fixes and improvements to what is there (the

@@ -1,31 +1,18 @@
 # Writing a program for Y2Linux
 
 <!-- knowledge-base-scope: source-contract -->
-> **Source-contract scope.** How a program is packed, installed, started and ended (program interface 1). The design
-> and its reasons: [PROGRAMS-PLAN.md](../planning/PROGRAMS-PLAN.md). Code: `platform/crates/y2p-contract/src/programs.rs`,
+> **Source-contract scope.** How a program is packed, installed, started and ended (program interfaces 1 and 2). The
+> design and its reasons: [PROGRAMS-PLAN.md](../planning/PROGRAMS-PLAN.md), [APP-PLATFORM-PLAN.md](../planning/APP-PLATFORM-PLAN.md). Code: `platform/crates/y2p-contract/src/programs.rs`,
 > `platform/crates/y2-platform/src/commands/session/`.
 
 Reborn is one program on Y2Linux, and yours is another. An **app** is opened from the home and ends again; a **home**
 starts with the player and can replace Reborn. One program is in front at a time and has the screen, the buttons and
 the sound to itself.
 
-The owner's side, adding and using apps: [Apps](../APPS.md). Programs need a Y2Linux newer than Beta 9.3.73.
+**Want to make an app? [Make an app](APP-GUIDE.md) is the guide.** This page is the contract underneath, for other
+languages, for homes, and for the curious. The owner's side: [Apps](../APPS.md).
 
-> **Programs run as root and can use everything on the player.** Install only what you trust.
-
-## The shortest way: C and the SDK
-
-[`sdk/`](../../sdk) holds a small library (`c/y2program.h`: screen, buttons, text, sleep), a starter
-([`hello`](../../sdk/hello/hello.c), one page) and a complete home ([`launcher`](../../sdk/launcher/launcher.c)).
-Build with the toolchain of a [Y2Linux build](../BUILDING.md), or any ARMv7 hard-float glibc one with libdrm:
-
-```sh
-make -C sdk hello CC=out/build/buildroot/host/bin/arm-linux-gcc \
-  CFLAGS="-Os -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard" DRM_INCLUDE=<libdrm headers>
-```
-
-Any language works that makes an ARMv7 hard-float Linux program; without the library, use DRM/KMS, evdev and the
-session socket below.
+Interface 1 is in Beta 9.3.76 and later. Interface 2 (permissions, isolation) is in the source after Beta 9.3.79.
 
 ## Install it
 
@@ -48,25 +35,52 @@ y2-platform app home --id launcher     # starts with the player from now on; --i
 ## manifest.json
 
 ```json
-{ "schema": 1, "id": "hello", "name": "Hello", "version": "1", "api": 1, "role": "app", "exec": "hello" }
+{ "schema": 1, "id": "hello", "name": "Hello", "version": "2", "api": 2, "role": "app", "exec": "hello",
+  "permissions": ["sound"] }
 ```
 
 | Field | Meaning |
 |---|---|
-| `schema`, `api` | 1 and 1. A manifest asking for a newer `api` than the player has is refused. |
+| `schema`, `api` | 1 and 2. A manifest asking for a newer `api` than the player has is refused. |
 | `id` | Lowercase letters, digits, `-` and `.`. Its folder and its data keep this name. |
 | `name`, `version`, `description` | What the player shows; `description` may be left out. |
 | `role` | `app` or `home`. |
 | `exec`, `args` | The program inside its folder, and its arguments (may be left out). |
+| `permissions` | Since interface 2: `sound`, `network`, `files`, `vibration`, `full_access`. May be left out. |
 
 An unknown field is refused, so a typing mistake shows at once. `default`, `power`, `control`, `splash_handoff`,
 `directories` and `logs` are for programs of the image.
 
+## Who a program runs as
+
+| Manifest | Runs |
+|---|---|
+| An app with `api` 2 | Isolated, with the permissions it names |
+| An app with `api` 1 | Isolated, with `sound`, `network`, `files` and `vibration` |
+| `full_access` (`api` 2), or a home with `api` 1 | As root, with everything. A home needs it: it installs and opens programs. Never in the store. |
+
+An isolated app has a user of its own, no capabilities and no way to get any (`no_new_privs`), a system call filter,
+and limits on memory, processes and open files. It is in the groups of the devices it may open:
+
+| | |
+|---|---|
+| Always | `/dev/dri/*`; the input devices of the wheel and the buttons, without the one with Power, and without grabbing them |
+| `sound` | The sound card to play: `plughw:0,0`. Its mixer can be read, not set |
+| `vibration` | The motor's input device |
+| `network` | Internet sockets; without it the kernel refuses them |
+
+It can't enter `/media`, `/run/y2` or the folders of `/data` that are not its own. When it ends, every process of its user
+ends with it. A player whose kernel has no filter refuses to open it (`isolation_unavailable`): it never runs without.
+
+A program that is no user of the SDK has to know one thing more: without the `network` permission, `socket` works for Unix
+sockets only.
+
 ## What a program is given
 
 Its folder is the working directory. `Y2_PROGRAM_DATA` (also `HOME`) is the folder for its own files,
-`Y2_PROGRAM_ID` its id and `Y2_SESSION_SOCKET` the session socket. What it writes to stderr is kept in
-`/data/logs/session/<id>/startup-last.jsonl`.
+`Y2_PROGRAM_ID` its id and `Y2_SESSION_SOCKET` the session socket. An isolated app gets `TMPDIR` in its own folder, and
+nothing else of the player's environment. What it writes to stderr is kept in
+`/data/logs/session/<id>/startup-last.jsonl`. An app that leaves less than 32 MB on the player's own storage is ended.
 
 ## The session socket
 
@@ -75,17 +89,32 @@ JSON lines over a Unix stream socket. The SDK does all of this.
 | Direction | Line | Meaning |
 |---|---|---|
 | program | `{"op":"ready"}` | The first picture is on the screen. A home must say it within 30 seconds. |
-| player | `{"event":"screen_off"}` | Release the display (`drmModeSetCrtc` with no buffer) and stop drawing. |
+| player | `{"event":"screen_off"}` | Release the display (`DRM_IOCTL_MODE_SETCRTC` with no buffer) and stop drawing. |
 | program | `{"op":"screen_is_off"}` | It has. |
 | player | `{"event":"screen_on"}` | Show the picture again. |
 | program | `{"op":"keep_awake","on":true}` | Dark, but do not sleep: it plays or copies something. |
+| program | `{"op":"close"}` | End me and go home. |
+
+With permissions, each answered with one line; ask them on a connection of their own (at most four at a time):
+
+| Line | Needs | Answer |
+|---|---|---|
+| `{"op":"file","path":"sd/Books/a.txt"}` | `files` | `{"ok":true}` and with it a descriptor (`SCM_RIGHTS`), read only. `internal/…` or `sd/…`; a folder's can be listed |
+| `{"op":"sound"}` | `sound` | The output that fits now is on: `{"ok":true,"volume":40,"output":"headphones"}`, or `"speaker"` (it plays the left channel), or `null`. Ask again every few seconds: the headphones may have been plugged in or out |
+| `{"op":"sound_off"}` | `sound` | The amplifier rests |
+| `{"op":"volume","change":5}` | `sound` | The same as `sound`; from 0 to 100 |
+
+Otherwise `{"ok":false,"reason":"not_allowed"}`, `"busy"`, `"no_such_file"` or `"no_such_storage"`. An isolated app can ask
+nothing about other programs or the player.
 
 **SIGTERM means: end now.** Save, close the display and exit; after five seconds the player ends the program.
 
 The player owns Power, the idle screen, sleep, low battery and shutdown, and holding Back leaves an app. Do not act
-on Power. Everything else about the player comes from `y2-platform` as JSON ([inventory](../../platform/CONTRACT.md)).
+on Power. With full access, everything else about the player comes from `y2-platform` as JSON ([inventory](../../platform/CONTRACT.md)).
 
 ## The player's own devices
+
+For programs with full access:
 
 `/run/y2/hardware/` holds links with the same names on every player, so a program names no chip. A device the player
 does not have has no link.
