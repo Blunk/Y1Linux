@@ -302,7 +302,7 @@ def simulate(app: Path, script: str | None = None, shots: Path | None = None, st
         shutil.rmtree(work / "assets", ignore_errors=True)
         shutil.copytree(app / "assets", work / "assets")
     environment = {**os.environ, "Y2_PROGRAM_ID": manifest["id"], "Y2_PROGRAM_DATA": str(data), "HOME": str(data),
-                   "Y2_SIM_PERMISSIONS": " ".join(manifest.get("permissions", [])), "ASAN_OPTIONS": "detect_leaks=0"}
+                   "Y2_SIM_PERMISSIONS": " ".join(manifest.get("permissions", [])), "ASAN_OPTIONS": "detect_leaks=0:hard_rss_limit_mb=1024"}
     environment.pop("Y2_SIM_SCRIPT", None)
     if storages:
         environment["Y2_SIM_FILES"] = str(storages.resolve())
