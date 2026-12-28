@@ -137,7 +137,7 @@ fn a_renew_of_the_same_lease_changes_nothing_on_wlan0() {
         serde_json::json!([["default", "192.168.1.1"]])
     );
     // A stale resolver file would be written again; the same lease leaves it as it is.
-    fixture.put_mode("/run/y2/resolv.conf", "kept\n", 0o644);
+    fixture.put_mode("/run/resolv.conf", "kept\n", 0o644);
     fixture.put_mode("/run/y2/dns.json", DNS, 0o600);
     let renew = lease(
         &fixture,
@@ -148,7 +148,7 @@ fn a_renew_of_the_same_lease_changes_nothing_on_wlan0() {
     );
     assert_eq!(renew.code, Some(0), "{}", renew.stdout);
     assert!(renew.calls.is_empty(), "{:?}", renew.argvs());
-    assert_eq!(fixture.read("/run/y2/resolv.conf"), "kept\n");
+    assert_eq!(fixture.read("/run/resolv.conf"), "kept\n");
     assert_eq!(fixture.read("/run/y2/dns.json"), DNS);
     // dhcp.json is published again with the renewed lease time.
     let record = fixture.json("/run/y2/dhcp.json");
@@ -168,7 +168,7 @@ fn a_renew_with_another_prefix_route_or_server_configures_wlan0_again() {
         let fixture = player();
         let bound = event(&fixture, "bound", "192.168.1.40", "192.168.1.1 9.9.9.9");
         assert_eq!(bound.code, Some(0), "{}", bound.stdout);
-        fixture.put_mode("/run/y2/resolv.conf", "old\n", 0o644);
+        fixture.put_mode("/run/resolv.conf", "old\n", 0o644);
         let renew = lease(
             &fixture,
             "renew",
@@ -180,7 +180,7 @@ fn a_renew_with_another_prefix_route_or_server_configures_wlan0_again() {
         let argvs = renew.argvs();
         assert_eq!(argvs.len(), 5, "{what}: {argvs:?}");
         assert_eq!(argvs[0][..4], ["ip", "-4", "address", "flush"], "{what}");
-        assert_ne!(fixture.read("/run/y2/resolv.conf"), "old\n", "{what}");
+        assert_ne!(fixture.read("/run/resolv.conf"), "old\n", "{what}");
     }
     // A record from before the lease carried its prefix and routes is configured again too.
     let fixture = player();

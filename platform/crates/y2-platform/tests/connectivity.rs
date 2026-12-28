@@ -96,7 +96,7 @@ fn dhcp_timeout_epoch_replacement_and_dns_lifecycle() {
     assert_eq!(result["state"], "Authenticated");
     assert!(result["error"].is_null());
     assert!(fixture
-        .read("/run/y2/resolv.conf")
+        .read("/run/resolv.conf")
         .contains("nameserver 192.0.2.1"));
     assert!(bound
         .argvs()
@@ -107,7 +107,7 @@ fn dhcp_timeout_epoch_replacement_and_dns_lifecycle() {
     assert_eq!(stale.code, Some(1));
     assert_eq!(stale.json()["reason"], "stale_dhcp_epoch");
     assert!(stale.calls.is_empty());
-    assert!(!fixture.read("/run/y2/resolv.conf").contains("nameserver"));
+    assert!(!fixture.read("/run/resolv.conf").contains("nameserver"));
 }
 
 #[test]

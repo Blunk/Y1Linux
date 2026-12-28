@@ -19,21 +19,21 @@ const MAX_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_FILES: usize = 2000;
 const MAX_DEPTH: usize = 8;
 /// What `/data` keeps free for the player itself.
-const KEEP_FREE: u64 = 64 * 1024 * 1024;
+pub(super) const KEEP_FREE: u64 = 64 * 1024 * 1024;
 
 fn failed(what: &str) -> impl Fn(std::io::Error) -> Reason + '_ {
     move |error| format!("{what}: {error}")
 }
 
 /// One file or folder of the program, relative to it.
-struct Item {
-    name: PathBuf,
-    directory: bool,
+pub(super) struct Item {
+    pub name: PathBuf,
+    pub directory: bool,
     bytes: u64,
 }
 
 /// Everything below `base`; links and special files refuse the whole program.
-fn inventory(base: &Path) -> Result<Vec<Item>, Reason> {
+pub(super) fn inventory(base: &Path) -> Result<Vec<Item>, Reason> {
     let mut items = Vec::new();
     let mut open = vec![(PathBuf::new(), 0usize)];
     while let Some((folder, depth)) = open.pop() {
@@ -107,7 +107,7 @@ fn sync_directory(path: &Path) -> Result<(), Reason> {
 }
 
 /// Remove a folder of ours if it is there (a link is removed, never followed).
-fn clear(path: &Path) -> Result<(), Reason> {
+pub(super) fn clear(path: &Path) -> Result<(), Reason> {
     match fs::symlink_metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(failed("remove_failed")(error)),

@@ -11,7 +11,10 @@ pub mod input;
 pub mod install;
 pub mod policy;
 mod running;
+mod sandbox;
 mod server;
+mod sound;
+mod storage;
 
 use super::Command;
 use crate::reply::{Outcome, Reply};

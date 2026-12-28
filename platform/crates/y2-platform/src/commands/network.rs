@@ -67,9 +67,10 @@ pub(crate) fn wlan_switched_off(root: &Root) -> bool {
 }
 
 /// `/etc/resolv.conf` is a production-owned symlink into /run; only Wi-Fi supplies DNS in this
-/// product. Never import search strings from DHCP.
+/// product. Never import search strings from DHCP. Not in /run/y2: apps run as users of their own
+/// and look names up too.
 fn resolv(root: &Root, servers: &[String]) -> Result<(), Failure> {
-    let path = root.path("/run/y2/resolv.conf");
+    let path = root.path("/run/resolv.conf");
     let id = py::uuid4().at(Path::new("/dev/urandom"))?.replace('-', "");
     let temporary = path.with_file_name(format!(".resolv.conf.{id}"));
     let text: String = servers

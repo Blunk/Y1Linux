@@ -3,9 +3,13 @@
 //! - the program in front keeps a connection and says `ready`, `screen_is_off` and `keep_awake`; it is
 //!   told `screen_off` and `screen_on` (its end is SIGTERM);
 //! - `y2-platform app` and any program ask `open`, `close` and `home`, answered `{"ok": …}`;
+//! - an isolated app has a socket of its own (`/run/y2-app/session.sock`): the first line's requests,
+//!   `close`, and `file`, `sound` and `volume` by its permissions, answered; nothing about other programs
+//!   or the player;
 //! - sleep and the update health check ask `status`, `sleep_prepare` and `sleep_restore` in the form
 //!   Reborn's control socket has (`{"version", "id", "command": {"op"}}`).
 // SPDX-License-Identifier: GPL-2.0-only
+use super::sandbox;
 use crate::{
     commands::power::unix,
     reply::{At, Failure},
@@ -25,8 +29,13 @@ use std::{
 use y2p_core::{sys, Root};
 
 pub const SOCKET: &str = "/run/y2/session.sock";
+pub const APP_SOCKET: &str = "/run/y2-app/session.sock";
 pub const LINE_LIMIT: usize = 4096;
 const CLIENTS: usize = 8;
+/// An app's connections, apart: it can't keep the platform's requests out.
+const APP_CLIENTS: usize = 4;
+/// Requests an app may have waiting at once.
+const APP_WAITING: usize = 16;
 
 /// The answer to `open`, `close` and `home`.
 #[derive(Debug, Serialize, Deserialize)]
@@ -44,6 +53,11 @@ pub enum Request {
     Open(String),
     Close,
     Home,
+    /// A file or folder of a storage, to read.
+    File(String),
+    /// The output on, at the app's volume.
+    Sound,
+    Volume(i32),
     /// A platform request with its id, to answer with [`Server::result`].
     Status(Value),
     SleepPrepare(Value),
@@ -62,6 +76,10 @@ struct Line {
     id: Value,
     #[serde(default)]
     on: bool,
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    change: i32,
     command: Option<Command>,
 }
 
@@ -95,6 +113,9 @@ impl Request {
             ("open", Value::String(id)) => Request::Open(id),
             ("close", _) => Request::Close,
             ("home", _) => Request::Home,
+            ("file", _) => Request::File(line.path),
+            ("sound", _) => Request::Sound,
+            ("volume", _) => Request::Volume(line.change),
             _ => Request::Unknown,
         }
     }
@@ -106,6 +127,20 @@ impl Request {
             Request::Ready | Request::ScreenIsOff | Request::KeepAwake(_)
         )
     }
+
+    /// Whether an isolated app may ask it at all.
+    pub fn open_to_apps(&self) -> bool {
+        match self {
+            Request::File(_) | Request::Sound | Request::Volume(_) | Request::Close => true,
+            Request::Open(_)
+            | Request::Home
+            | Request::Status(_)
+            | Request::SleepPrepare(_)
+            | Request::SleepRestore { .. }
+            | Request::Unknown => false,
+            Request::Ready | Request::ScreenIsOff | Request::KeepAwake(_) => true,
+        }
+    }
 }
 
 struct Client {
@@ -114,10 +149,15 @@ struct Client {
     input: Vec<u8>,
     /// The peer's process.
     pid: i64,
+    /// It came over the app's socket.
+    app: bool,
 }
 
 pub struct Server {
     listener: UnixListener,
+    apps: UnixListener,
+    /// The user of the isolated app in front.
+    app_user: Option<u32>,
     clients: Vec<Client>,
     next: u64,
 }
@@ -126,40 +166,70 @@ pub struct Server {
 pub struct Asked {
     pub client: u64,
     pub pid: i64,
+    /// Asked over the app's socket, which only takes an app's requests.
+    pub app: bool,
     pub request: Request,
+}
+
+fn listener(root: &Root, path: &str) -> Result<UnixListener, Failure> {
+    let path = root.path(path);
+    if let Ok(meta) = std::fs::symlink_metadata(&path) {
+        if !meta.file_type().is_socket() {
+            return Err(Failure::value("unsafe_session_socket_path"));
+        }
+        std::fs::remove_file(&path).at(&path)?;
+    }
+    unix::listen(&path)
 }
 
 impl Server {
     pub fn listen(root: &Root) -> Result<Self, Failure> {
-        let path = root.path(SOCKET);
-        if let Ok(meta) = std::fs::symlink_metadata(&path) {
-            if !meta.file_type().is_socket() {
-                return Err(Failure::value("unsafe_session_socket_path"));
-            }
-            std::fs::remove_file(&path).at(&path)?;
-        }
+        let runtime = root.path(sandbox::RUNTIME);
+        std::fs::create_dir_all(&runtime).at(&runtime)?;
+        sandbox::mode(&runtime, 0o755)?;
+        let apps = listener(root, APP_SOCKET)?;
+        let path = root.path(APP_SOCKET);
+        sandbox::give(root, &path, None, Some(sandbox::SCREEN))?;
+        sandbox::mode(&path, 0o660)?;
         Ok(Self {
-            listener: unix::listen(&path)?,
+            listener: listener(root, SOCKET)?,
+            apps,
+            app_user: None,
             clients: Vec::new(),
             next: 0,
         })
     }
 
     pub fn fds(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
-        std::iter::once(self.listener.as_fd()).chain(self.clients.iter().map(|c| c.stream.as_fd()))
+        let listeners = [self.listener.as_fd(), self.apps.as_fd()].into_iter();
+        listeners.chain(self.clients.iter().map(|c| c.stream.as_fd()))
+    }
+
+    /// The isolated app that comes to the front (its user), or none any more.
+    pub fn expect_app(&mut self, user: Option<u32>) {
+        self.app_user = user;
+        self.clients.retain(|client| !client.app);
     }
 
     fn accept(&mut self) {
-        while let Ok((stream, _)) = self.listener.accept() {
-            let peer = sys::peer_credentials(stream.as_fd());
-            // Its own user only: root on the player.
-            let Some((pid, _)) = peer
-                .ok()
-                .filter(|(_, uid)| sys::own_uid().is_ok_and(|own| own == *uid))
-            else {
+        // Its own user only: root on the player.
+        let own = sys::own_uid().ok();
+        self.accept_from(false, own, CLIENTS);
+        self.accept_from(true, self.app_user, APP_CLIENTS);
+    }
+
+    fn accept_from(&mut self, app: bool, user: Option<u32>, most: usize) {
+        loop {
+            let listener = if app { &self.apps } else { &self.listener };
+            let Ok((stream, _)) = listener.accept() else {
+                return;
+            };
+            let peer = sys::peer_credentials(stream.as_fd()).ok();
+            let Some((pid, _)) = peer.filter(|(_, uid)| user == Some(*uid)) else {
                 continue;
             };
-            if self.clients.len() >= CLIENTS || stream.set_nonblocking(true).is_err() {
+            let waiting = self.clients.iter().filter(|c| c.app == app).count();
+            if waiting >= most || stream.set_nonblocking(true).is_err() {
                 continue;
             }
             self.next += 1;
@@ -168,6 +238,7 @@ impl Server {
                 stream,
                 input: Vec::new(),
                 pid: i64::from(pid),
+                app,
             });
         }
     }
@@ -189,11 +260,16 @@ impl Server {
                     return false;
                 }
             };
+            let lines = client.input.iter().filter(|b| **b == b'\n').count();
+            if client.app && lines > APP_WAITING {
+                return false;
+            }
             while let Some(end) = client.input.iter().position(|b| *b == b'\n') {
                 let line: Vec<u8> = client.input.drain(..=end).collect();
                 asked.push(Asked {
                     client: client.key,
                     pid: client.pid,
+                    app: client.app,
                     request: Request::read(&line),
                 });
             }
@@ -222,6 +298,19 @@ impl Server {
         if let Ok(line) = serde_json::to_string(&answer) {
             self.send(|c| c.key == client, &line);
         }
+    }
+
+    /// An answer with more to say.
+    pub fn say(&mut self, client: u64, answer: &impl Serialize) {
+        if let Ok(line) = serde_json::to_string(answer) {
+            self.send(|c| c.key == client, &line);
+        }
+    }
+
+    /// A second handle on a client's connection, for an answer from another thread.
+    pub fn connection(&self, client: u64) -> Option<UnixStream> {
+        let client = self.clients.iter().find(|c| c.key == client)?;
+        client.stream.try_clone().ok()
     }
 
     /// The answer to a platform request.

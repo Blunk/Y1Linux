@@ -6,7 +6,26 @@ use crate::power::ProcessIdentity;
 use serde::{Deserialize, Serialize};
 
 /// The version of the program interface: a manifest asking for a newer one is refused.
-pub const API: u32 = 1;
+pub const API: u32 = 2;
+
+/// What an app may use beyond the screen, the buttons and its own folder. The owner reads it before
+/// installing; the session enforces it (docs/planning/APP-PLATFORM-PLAN.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Permission {
+    Sound,
+    Network,
+    /// Reading Internal Storage and the SD card.
+    Files,
+    Vibration,
+    /// Runs as root with everything: never in the store.
+    FullAccess,
+}
+
+impl Permission {
+    /// What a program written for interface 1, which had no permissions, gets.
+    pub const ORDINARY: [Self; 4] = [Self::Sound, Self::Network, Self::Files, Self::Vibration];
+}
 
 /// What a program is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +66,9 @@ pub struct Manifest {
     pub args: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Since interface 2.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permissions: Vec<Permission>,
     // The rest is for programs of the image only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub default: bool,
@@ -64,6 +86,27 @@ pub struct Manifest {
     /// Where its stderr and exits are kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logs: Option<String>,
+}
+
+impl Manifest {
+    /// What it may use. Interface 1: a home (it installs and opens programs) everything, an app
+    /// what is ordinary.
+    pub fn granted(&self) -> Vec<Permission> {
+        match (self.api, self.role) {
+            (1, Role::Home) => vec![Permission::FullAccess],
+            (1, Role::App) => Permission::ORDINARY.into(),
+            _ => self.permissions.clone(),
+        }
+    }
+}
+
+/// `store.json` in a program's folder: the store's revision it is.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StoreReceipt {
+    pub id: String,
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub revision: u32,
 }
 
 /// `front.json`: the program in front, written by the session daemon (in /run, so never another
@@ -119,6 +162,11 @@ pub struct Program {
     /// The version installed now, for one on a storage.
     #[serde(default)]
     pub installed: Option<String>,
+    #[serde(default)]
+    pub permissions: Vec<Permission>,
+    /// The store's revision of an installed one; none for one copied by hand.
+    #[serde(default)]
+    pub store_revision: Option<u32>,
 }
 
 /// A folder in `Apps` that is no program, and why.
@@ -180,5 +228,16 @@ mod tests {
         assert!(!manifest.default && !manifest.splash_handoff);
         let typo = text.replace("\"exec\"", "\"excec\"");
         assert!(serde_json::from_str::<Manifest>(&typo).is_err());
+        assert_eq!(manifest.granted(), Permission::ORDINARY, "interface 1");
+        let mut newer = manifest.clone();
+        newer.api = 2;
+        assert_eq!(newer.granted(), []);
+        newer.permissions = vec![Permission::Files];
+        assert_eq!(newer.granted(), [Permission::Files]);
+        let home = Manifest {
+            role: Role::Home,
+            ..manifest
+        };
+        assert_eq!(home.granted(), [Permission::FullAccess]);
     }
 }

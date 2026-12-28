@@ -1,5 +1,28 @@
 # Roadmap gap audit
 
+## Apps for everyone: isolation, SDK and store — admission, 2026-12-29
+
+**Boundary.** Production scope: apps change from "root, install only what you trust" to isolated programs with
+permissions, an SDK and a store (owner's word, 2026-12-29). Kernel: two options, `CONFIG_SECCOMP` and
+`CONFIG_SECCOMP_FILTER`. No memory layout, partition or `/data` schema change. Plan:
+[APP-PLATFORM-PLAN.md](APP-PLATFORM-PLAN.md).
+
+**Evidence.** Owner's player, read over SSH on 2026-12-29: release 1.0.0-beta.9.3.79, kernel 6.18.56, one app installed
+(`hello`, root). Nodes of the eMMC, I2C, input, sound and display are root's, mode 0600; no setuid file; `/data` is
+`nosuid,nodev`. Open to any user today: the system bus socket, `/media/internal`, some folders of `/data`, the
+kernel log. The kernel has neither seccomp, namespaces, cgroups nor an LSM. Image is 11.1 of 12 MiB.
+
+| Area | Before | Plan |
+|---|---|---|
+| An app's rights | root | own user, no privileges, seccomp, limits |
+| Files, sound, network | everything | by permission, named before installing |
+| Developer's side | C library with libdrm, one page | SDK with simulator, tool, examples, guide |
+| Getting apps | by hand | by hand, and a signed store built from public source |
+
+**Gate decision.** Source work, offline qualification and an image build are admitted. Milestones stay as they are.
+Flashing, pushing, publishing and putting the store online wait for the owner. The checks in the plan's "Before a
+release" are open until done on a player.
+
 ## Programs: Reborn separated from the platform — admission, 2026-12-27
 
 **Boundary.** Production scope: replacement front ends and installed apps move from "After 1.0" into the platform

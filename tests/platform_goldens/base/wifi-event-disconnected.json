@@ -59,7 +59,7 @@
     "mode": "0o600",
     "type": "file"
    },
-   "/run/y2/resolv.conf": {
+   "/run/resolv.conf": {
     "content": [
      "options timeout:2 attempts:1"
     ],

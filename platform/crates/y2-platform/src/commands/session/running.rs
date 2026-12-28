@@ -5,8 +5,12 @@ use super::{
     daemon::Session,
     front,
     input::Buttons,
+    install::KEEP_FREE,
     policy::{Act, Policy},
-    server::{Asked, Request, SOCKET},
+    sandbox::{self, Identity},
+    server::{Answer, Asked, Request, APP_SOCKET, SOCKET},
+    sound::Sound,
+    storage::Files,
 };
 use crate::{commands::service::update, reply::Failure};
 use serde_json::{json, Value};
@@ -22,6 +26,7 @@ use std::{
     process::{Child, Command, ExitStatus, Stdio},
     time::Duration,
 };
+use y2p_contract::programs::Permission;
 use y2p_core::{command, front::ProcessIdentity, sys, Root};
 
 /// A chosen home that has not drawn by then is given up.
@@ -33,11 +38,18 @@ const STOP_FOR_NEXT: f64 = 5.0;
 /// The same when the player shuts down (its step for this is 3 s).
 const STOP_FOR_SHUTDOWN: f64 = 2.0;
 
+/// How often an app's use of `/data` is looked at, and what it must leave (the rest of what
+/// installing keeps free is for the player's own records meanwhile).
+const LOOK_AT_SPACE: f64 = 20.0;
+const LEAST_FREE: u64 = KEEP_FREE / 2;
+
 /// Why a program is no longer in front.
 #[derive(Debug)]
 pub enum End {
     Exited(ExitStatus),
     NoFirstFrame,
+    /// It filled the player's storage.
+    NoSpace,
     /// The session itself was asked to stop.
     Stopped,
     Open(Box<Entry>),
@@ -60,6 +72,16 @@ pub struct Running<'s> {
     /// The session's own Power handling (none for a program that owns it).
     policy: Option<Policy>,
     buttons: Buttons,
+    /// What the session does for a program that is not the image's.
+    served: Option<Served>,
+}
+
+struct Served {
+    /// Its own user; none for one with full access.
+    user: Option<u32>,
+    sound: Option<Sound>,
+    files: Option<Files>,
+    space_at: f64,
 }
 
 /// A private directory of the program's, its parents made; a link in its place refuses the start.
@@ -79,7 +101,30 @@ fn private(root: &Root, name: &str) -> Result<(), Failure> {
     )?)
 }
 
-fn spawn(root: &Root, entry: &Entry) -> Result<Child, Failure> {
+/// The program as root, or behind `y2-app-run` as `identity`.
+fn command_of(root: &Root, entry: &Entry, identity: Option<&Identity>) -> Command {
+    let exec = root.path(&entry.exec());
+    let Some(identity) = identity else {
+        let mut program = Command::new(exec);
+        program.env("Y2_SESSION_SOCKET", root.path(SOCKET));
+        return program;
+    };
+    let groups: Vec<String> = identity.groups.iter().map(u32::to_string).collect();
+    let mut program = Command::new(root.path(sandbox::STARTER));
+    program
+        .arg(identity.user.to_string())
+        .arg(groups.join(","))
+        .arg(if identity.network { "1" } else { "0" })
+        .arg(exec)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("LANG", "C.UTF-8")
+        .env("TMPDIR", root.path(&entry.data()))
+        .env("Y2_SESSION_SOCKET", root.path(APP_SOCKET));
+    program
+}
+
+fn spawn(root: &Root, entry: &Entry) -> Result<(Child, Option<Identity>), Failure> {
     let logs = entry.logs();
     let mut directories = entry.manifest.directories.clone();
     directories.push(logs.clone());
@@ -97,11 +142,14 @@ fn spawn(root: &Root, entry: &Entry) -> Result<Child, Failure> {
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
         .open(root.path(&format!("{logs}/startup-last.jsonl")))?;
-    let mut child = Command::new(root.path(&entry.exec()));
+    let identity = match entry.is_isolated() {
+        true => Some(sandbox::prepare(root, entry)?),
+        false => None,
+    };
+    let mut child = command_of(root, entry, identity.as_ref());
     child
         .args(&entry.manifest.args)
         .current_dir(root.path(&entry.directory()))
-        .env("Y2_SESSION_SOCKET", root.path(SOCKET))
         .env("Y2_PROGRAM_ID", entry.id())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -111,7 +159,7 @@ fn spawn(root: &Root, entry: &Entry) -> Result<Child, Failure> {
         child.env("Y2_PROGRAM_DATA", &data).env("HOME", &data);
     }
     command::new_session(&mut child);
-    Ok(child.spawn()?)
+    Ok((child.spawn()?, identity))
 }
 
 impl<'s> Running<'s> {
@@ -119,7 +167,7 @@ impl<'s> Running<'s> {
         if !entry.manifest.splash_handoff {
             front::end_boot_screen(&session.root);
         }
-        let mut child = spawn(&session.root, entry)?;
+        let (mut child, runs_as) = spawn(&session.root, entry)?;
         let watched = (|| {
             let pid = child.id();
             let identity = session.identity_of(pid.into())?;
@@ -135,6 +183,15 @@ impl<'s> Running<'s> {
         };
         let now = session.now();
         let managed = entry.managed();
+        let user = runs_as.map(|identity| identity.user);
+        let peer = user.and_then(|user| sandbox::peer(&session.root, user));
+        session.server.expect_app(peer);
+        let served = (!entry.is_image()).then(|| Served {
+            user,
+            sound: (entry.may(Permission::Sound)).then(|| Sound::new(&session.root)),
+            files: entry.may(Permission::Files).then(Files::default),
+            space_at: now + session.scaled(LOOK_AT_SPACE),
+        });
         let running = Self {
             policy: managed.then(|| Policy::new(!entry.is_home(), session.unscaled(now))),
             buttons: if managed {
@@ -150,6 +207,7 @@ impl<'s> Running<'s> {
             exited,
             started: now,
             drawn: false,
+            served,
         };
         running.publish();
         Ok(running)
@@ -208,6 +266,7 @@ impl<'s> Running<'s> {
                 .map(|at| self.session.scaled(at)),
             self.light_at,
             self.first_frame_due(),
+            self.served.as_ref().map(|app| app.space_at),
         ]
         .into_iter()
         .flatten()
@@ -218,6 +277,12 @@ impl<'s> Running<'s> {
         let now = self.session.now();
         if self.first_frame_due().is_some_and(|at| now >= at) {
             return Some(End::NoFirstFrame);
+        }
+        if let Some(app) = self.served.as_mut().filter(|app| now >= app.space_at) {
+            app.space_at = now + self.session.scaled(LOOK_AT_SPACE);
+            if !sandbox::has_space(&self.session.root, LEAST_FREE) {
+                return Some(End::NoSpace);
+            }
         }
         if self.light_at.is_some_and(|at| now >= at) {
             self.light_at = None;
@@ -270,7 +335,12 @@ impl<'s> Running<'s> {
 
     fn serve(&mut self, asked: Asked) -> Option<End> {
         let own = sys::session_of(asked.pid) == Some(self.child.id());
-        if asked.request.only_from_program() && !own {
+        if (asked.request.only_from_program() || asked.app) && !own {
+            return None;
+        }
+        if asked.app && !asked.request.open_to_apps() {
+            let answer = Err("not_allowed".to_owned());
+            self.session.server.answer(asked.client, answer);
             return None;
         }
         let (client, now) = (asked.client, self.session.unscaled(self.session.now()));
@@ -303,6 +373,9 @@ impl<'s> Running<'s> {
                 let wanted = self.session.home().map(|e| e.id().to_owned());
                 return (wanted.as_deref() != Some(self.entry.id())).then_some(End::Home);
             }
+            Request::File(name) => self.file(client, name),
+            Request::Sound => self.sound(client, Sound::start),
+            Request::Volume(change) => self.sound(client, |sound| sound.change(change)),
             Request::Status(id) => {
                 let status = self.status();
                 self.session.server.result(client, &id, Ok(status));
@@ -327,6 +400,35 @@ impl<'s> Running<'s> {
             }
         }
         None
+    }
+
+    fn file(&mut self, client: u64, name: String) {
+        let files = self.served.as_ref().and_then(|app| app.files.as_ref());
+        let started = match (files, self.session.server.connection(client)) {
+            (Some(files), Some(stream)) => files.send(&self.session.root, name, stream),
+            _ => Err("not_allowed".into()),
+        };
+        // Else its thread answers.
+        if started.is_err() {
+            self.session.server.answer(client, started);
+        }
+    }
+
+    fn sound(&mut self, client: u64, ask: impl FnOnce(&mut Sound) -> super::sound::Heard) {
+        let sound = self.served.as_mut().and_then(|app| app.sound.as_mut());
+        match sound {
+            Some(sound) => {
+                let heard = ask(sound);
+                self.session.server.say(client, &heard);
+            }
+            None => self.session.server.say(
+                client,
+                &Answer {
+                    ok: false,
+                    reason: Some("not_allowed".into()),
+                },
+            ),
+        }
     }
 
     fn ready(&mut self) {
@@ -358,7 +460,28 @@ impl<'s> Running<'s> {
             return Err("update_check");
         }
         let entry = catalog::find(root, id).ok_or("not_installed")?;
-        (!entry.is_home()).then_some(entry).ok_or("not_an_app")
+        if entry.is_home() {
+            return Err("not_an_app");
+        }
+        if entry.is_isolated() && !sandbox::available(root) {
+            return Err("isolation_unavailable");
+        }
+        if entry.is_isolated() && !sandbox::has_space(root, LEAST_FREE) {
+            return Err("no_space");
+        }
+        Ok(entry)
+    }
+
+    /// Nothing of the app goes on, and nobody speaks for it any more.
+    fn end_services(&mut self, app: Served) {
+        self.session.server.expect_app(None);
+        if let Some(user) = app.user {
+            let ended = sandbox::end(&self.session.root, user);
+            self.session.note("app", ended.map_err(Failure::value));
+        }
+        if let Some(sound) = app.sound {
+            self.session.note("app sound", sound.end());
+        }
     }
 
     /// End the program: SIGTERM, then SIGKILL.
@@ -386,6 +509,9 @@ impl<'s> Running<'s> {
             // lets it go.
             let _ = sys::poll(&mut gone, Duration::from_secs(1), sys::Rounding::Up);
             let _ = self.child.try_wait();
+        }
+        if let Some(app) = self.served.take() {
+            self.end_services(app);
         }
         // The buffer the display falls back to is an old picture: never lit.
         front::light(&self.session.root, false);

@@ -9,6 +9,7 @@ use std::{
         fd::{AsFd, BorrowedFd},
         unix::fs::OpenOptionsExt,
     },
+    path::PathBuf,
 };
 use y2p_core::{sys, Root};
 
@@ -33,8 +34,8 @@ fn has_key(bitmap: &str, code: u16) -> bool {
         .is_some_and(|value| value >> bit & 1 == 1)
 }
 
-/// The event devices with any key, and their key bitmaps.
-fn devices(root: &Root) -> Vec<(File, String)> {
+/// The nodes of the event devices with any key, and their key bitmaps.
+fn nodes(root: &Root) -> Vec<(PathBuf, String)> {
     let mut found = Vec::new();
     for directory in root.glob("/sys/class/input/event*") {
         let Some(name) = directory.file_name().and_then(|n| n.to_str()) else {
@@ -46,15 +47,31 @@ fn devices(root: &Root) -> Vec<(File, String)> {
         if bitmap.split_whitespace().all(|word| word == "0") {
             continue;
         }
-        let opened = File::options()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
-            .open(root.path(&format!("/dev/input/{name}")));
-        if let Ok(file) = opened {
-            found.push((file, bitmap));
-        }
+        found.push((root.path(&format!("/dev/input/{name}")), bitmap));
     }
     found
+}
+
+/// The buttons an app may read: every device but the one with Power.
+pub fn without_power(root: &Root) -> Vec<PathBuf> {
+    let others = nodes(root).into_iter();
+    others
+        .filter(|(node, bitmap)| node.exists() && !has_key(bitmap, KEY_POWER))
+        .map(|(node, _)| node)
+        .collect()
+}
+
+fn devices(root: &Root) -> Vec<(File, String)> {
+    let open = |node: &PathBuf| {
+        File::options()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(node)
+    };
+    nodes(root)
+        .into_iter()
+        .filter_map(|(node, bitmap)| Some((open(&node).ok()?, bitmap)))
+        .collect()
 }
 
 /// Whether Back is down now: the owner asks for the default home at this start.

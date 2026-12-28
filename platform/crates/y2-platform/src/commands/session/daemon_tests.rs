@@ -54,6 +54,14 @@ impl Player {
             "/usr/libexec/reborn-splash",
             &format!("echo \"screen $1\" >> {log}\ntrap 'echo screen-end >> {log}; exit 0' TERM\nwhile :; do sleep 0.02; done"),
         );
+        // The starter: what it was given, then the program as this test's user.
+        player.script(
+            "/usr/libexec/y2/y2-app-run",
+            &format!("echo \"runs as $1 $2 $3\" >> {log}\nshift 3\nexec \"$@\""),
+        );
+        player
+            .fixture
+            .put("/proc/self/status", "Name:\tx\nSeccomp:\t0\n");
         (player, stop)
     }
 
@@ -187,7 +195,16 @@ fn an_app_is_opened_from_the_home_and_returns_to_it() {
     // y2p_core::front's own test.
     assert!(gone.is_ok());
     player.wait("the home is back", |p| p.count("player") == 2);
-    assert_eq!(player.log(), ["player", "player-end", "hello", "player"]);
+    assert_eq!(
+        player.log(),
+        [
+            "player",
+            "player-end",
+            "runs as 20000 30001,30002,30003 1",
+            "hello",
+            "player"
+        ]
+    );
     player.stop().unwrap();
     assert_eq!(
         player.front().as_deref(),
@@ -406,7 +423,31 @@ fn a_program_is_checked_before_it_is_copied() {
     refused("exec", json!("bin/other"), "no_program_file");
     refused("id", json!("../x"), "manifest_id");
     refused("id", json!("player"), "part_of_the_system");
-    refused("api", json!(2), "needs_newer_player");
+    refused("api", json!(3), "needs_newer_player");
+    refused(
+        "permissions",
+        json!(["sound"]),
+        "manifest_permissions", // interface 1 has none
+    );
+    // One for a newer player says so, whatever else in it is unknown here.
+    let mut newer = written.clone();
+    newer["api"] = json!(3);
+    newer["permissions"] = json!(["telepathy"]);
+    player.fixture.put_json(&manifest, &newer);
+    let refusal = install::install(root, &folder).unwrap_err();
+    assert_eq!(refusal, "needs_newer_player");
+    for (role, permissions, reason) in [
+        ("app", json!(["telepathy"]), "manifest_unreadable"),
+        ("app", json!(["sound", "sound"]), "manifest_permissions"),
+        ("home", json!(["sound"]), "manifest_home_needs_full_access"),
+    ] {
+        let mut changed = written.clone();
+        changed["api"] = json!(2);
+        changed["role"] = json!(role);
+        changed["permissions"] = permissions;
+        player.fixture.put_json(&manifest, &changed);
+        assert_eq!(install::install(root, &folder).unwrap_err(), reason);
+    }
     refused("power", json!("program"), "manifest_image_only_field");
     player.fixture.put_json(&manifest, &written);
     let link = player.fixture.path(&format!("{folder}/link"));
@@ -434,4 +475,132 @@ fn a_program_is_checked_before_it_is_copied() {
         assert!(!player.fixture.exists(gone), "{gone}");
     }
     assert_eq!(install::remove(root, "tool").unwrap_err(), "not_installed");
+}
+
+/// A home that waits, an app with `permissions` whose Python is `body`, and the session running.
+fn with_app(permissions: Value, body: &str) -> Player {
+    let (mut player, stop) = Player::new();
+    player.image_home("while :; do sleep 0.02; done");
+    let body = TALK.replace("os.environ['LOG']", &format!("{:?}", player.log_path())) + body;
+    let folder = player.offer("tool", "app", &format!("#!/usr/bin/env python3\n{body}\n"));
+    let manifest = json!({"schema": 1, "id": "tool", "name": "Tool", "version": "1", "api": 2,
+        "role": "app", "exec": "bin/run", "permissions": permissions});
+    player
+        .fixture
+        .put_json(&format!("{folder}/manifest.json"), &manifest);
+    install::install(&player.fixture.root, &folder).unwrap();
+    player.start(stop);
+    player.wait("the home", |p| p.front().as_deref() == Some("player"));
+    player
+}
+
+/// Ask over the socket and keep the answer (and what came with it) in the log.
+const ASK: &str = r#"
+def ask(line):
+    say(line)
+    text, fds, _, _ = socket.recv_fds(s, 4096, 1)
+    log.write(text.decode().strip() + '\n')
+    return fds
+"#;
+
+#[test]
+fn an_app_runs_as_its_own_user_and_can_ask_nothing_about_others() {
+    let body = format!(
+        "{ASK}\nlog.write(os.environ['Y2_SESSION_SOCKET'][-24:] + '\\n')\n\
+         log.write(','.join(k for k in os.environ if k.startswith('SECRET')) + '.\\n')\n\
+         for op in ['open\",\"id\":\"tool', 'home', 'status', 'nonsense', 'sound', 'volume']:\n    \
+         ask('{{\"op\":\"' + op + '\"}}')\n\
+         ask('{{\"id\":1,\"command\":{{\"op\":\"sleep_prepare\"}}}}')\n\
+         ask('{{\"op\":\"file\",\"path\":\"sd/a\"}}')\n\
+         log.write('done\\n')\ntime.sleep(60)"
+    );
+    let mut player = with_app(json!([]), &body);
+    player.ask("open", Some("tool")).unwrap();
+    player.wait("its questions", |p| p.count("done") == 1);
+    assert_eq!(player.count("runs as 20000 30001 0"), 1);
+    assert_eq!(player.count("/run/y2-app/session.sock"), 1);
+    let refused = r#"{"ok":false,"reason":"not_allowed"}"#;
+    assert_eq!(player.count(refused), 8, "{:?}", player.log());
+    assert_eq!(
+        player.front().as_deref(),
+        Some("tool"),
+        "nothing it asked was done"
+    );
+    player.ask("close", None).unwrap();
+    player.wait("the home again", |p| p.front().as_deref() == Some("player"));
+    player.stop().unwrap();
+}
+
+#[test]
+fn files_come_from_the_storages_alone() {
+    let names = [
+        "sd/Books/a.txt",
+        "sd/Books",
+        "sd/../data/secret",
+        "sd/link",
+        "sd/Books/../../../data/secret",
+        "data/secret",
+        "/data/secret",
+        "sd/pipe",
+        "sd/none",
+        "internal/song",
+    ];
+    let body = format!(
+        "{ASK}\nimport json, stat\nfor name in json.loads({:?}):\n    \
+         fds = ask(json.dumps({{'op': 'file', 'path': name}}))\n    \
+         kind = [os.read(f, 99).decode() if stat.S_ISREG(os.fstat(f).st_mode) \
+         else ' '.join(sorted(os.listdir(f))) for f in fds]\n    \
+         log.write(name + ' = ' + str(kind) + '\\n')\nlog.write('done\\n')\ntime.sleep(60)",
+        json!(names).to_string()
+    );
+    let mut player = with_app(json!(["files"]), &body);
+    player
+        .fixture
+        .put("/media/sd/Books/a.txt", "words")
+        .put("/media/internal/music/song", "la")
+        .put("/data/secret", "hidden");
+    let link = player.fixture.path("/media/sd/link");
+    std::os::unix::fs::symlink(player.fixture.path("/data/secret"), link).unwrap();
+    let pipe = player.fixture.path("/media/sd/pipe");
+    let made = std::process::Command::new("mkfifo").arg(pipe).status();
+    assert!(made.unwrap().success());
+    player.ask("open", Some("tool")).unwrap();
+    player.wait("its questions", |p| p.count("done") == 1);
+    assert_eq!(player.count("sd/Books/a.txt = ['words']"), 1);
+    assert_eq!(player.count("sd/Books = ['a.txt']"), 1);
+    assert_eq!(player.count("internal/song = ['la']"), 1);
+    for name in names
+        .iter()
+        .filter(|n| !["sd/Books/a.txt", "sd/Books", "internal/song"].contains(n))
+    {
+        assert_eq!(
+            player.count(&format!("{name} = []")),
+            1,
+            "{name}: {:?}",
+            player.log()
+        );
+    }
+    player.stop().unwrap();
+}
+
+#[test]
+fn an_app_that_talks_too_much_is_dropped_and_the_player_still_listens() {
+    let body = "try:\n    for _ in range(100000): say('{\"op\":\"volume\",\"change\":1}' * 1 + '\\n' * 40)\n\
+                except OSError: log.write('dropped\\n')\ntime.sleep(60)";
+    let mut player = with_app(json!(["sound"]), body);
+    player.ask("open", Some("tool")).unwrap();
+    player.wait("the end of its connection", |p| p.count("dropped") == 1);
+    player.ask("close", None).unwrap();
+    player.wait("the home again", |p| p.front().as_deref() == Some("player"));
+    player.stop().unwrap();
+}
+
+#[test]
+fn a_player_that_cannot_isolate_opens_no_app() {
+    let mut player = with_app(json!([]), "time.sleep(60)");
+    player.fixture.put("/proc/self/status", "Name:\tx\n");
+    let refused = player.ask("open", Some("tool")).unwrap_err();
+    assert_eq!(refused, "isolation_unavailable");
+    assert_eq!(player.front().as_deref(), Some("player"));
+    player.stop().unwrap();
 }

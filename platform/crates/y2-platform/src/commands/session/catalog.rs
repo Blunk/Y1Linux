@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use std::path::{Component, Path};
 use y2p_contract::programs::{
-    HomeChoice, LastFailure, Manifest, Place, PowerOwner, Program, Programs, Rejected, Role, API,
+    HomeChoice, LastFailure, Manifest, Permission, Place, PowerOwner, Program, Programs, Rejected,
+    Role, StoreReceipt, API,
 };
 use y2p_core::Root;
 
@@ -79,6 +80,16 @@ impl Entry {
         self.manifest.power == PowerOwner::Platform
     }
 
+    pub fn may(&self, permission: Permission) -> bool {
+        let granted = self.manifest.granted();
+        granted.contains(&permission) || granted.contains(&Permission::FullAccess)
+    }
+
+    /// Whether it runs as a user of its own (`sandbox`), not as root.
+    pub fn is_isolated(&self) -> bool {
+        !self.is_image() && !self.may(Permission::FullAccess)
+    }
+
     fn shown(&self, from: Option<String>, installed: Option<String>) -> Program {
         Program {
             id: self.manifest.id.clone(),
@@ -89,6 +100,11 @@ impl Entry {
             description: self.manifest.description.clone(),
             from,
             installed,
+            permissions: match self.place {
+                Place::Image => Vec::new(),
+                _ => self.manifest.granted(),
+            },
+            store_revision: None,
         }
     }
 }
@@ -152,7 +168,28 @@ fn check(manifest: &Manifest, place: Place) -> Result<(), &'static str> {
     if own_only {
         return Err("manifest_image_only_field");
     }
+    check_permissions(manifest)
+}
+
+fn check_permissions(manifest: &Manifest) -> Result<(), &'static str> {
+    let mut named = manifest.permissions.clone();
+    named.sort();
+    named.dedup();
+    let twice = named.len() != manifest.permissions.len();
+    if twice || (manifest.api == 1 && !named.is_empty()) {
+        return Err("manifest_permissions");
+    }
+    // It installs, opens and removes programs, which only root may.
+    let full = manifest.granted().contains(&Permission::FullAccess);
+    if manifest.role == Role::Home && !full {
+        return Err("manifest_home_needs_full_access");
+    }
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+struct Interface {
+    api: u32,
 }
 
 /// The manifest at a device path, accepted for `place`.
@@ -164,6 +201,11 @@ pub fn read_manifest(root: &Root, path: &str, place: Place) -> Result<Manifest, 
     let text = root
         .read_limited(path, MANIFEST_LIMIT)
         .ok_or("no_manifest")?;
+    // First: one for a newer player may have fields and permissions this one can't read.
+    let asks: Interface = serde_json::from_str(&text).map_err(|_| "manifest_unreadable")?;
+    if asks.api > API {
+        return Err("needs_newer_player");
+    }
     let manifest: Manifest = serde_json::from_str(&text).map_err(|_| "manifest_unreadable")?;
     check(&manifest, place)?;
     Ok(manifest)
@@ -236,10 +278,23 @@ pub fn chosen_home<'e>(root: &Root, entries: &'e [Entry]) -> Option<&'e Entry> {
         .or_else(|| default_home(entries))
 }
 
+/// The store's revision in the receipt beside an installed manifest.
+fn store_revision(root: &Root, entry: &Entry) -> Option<u32> {
+    let receipt = root.json(&entry.below("app/store.json"))?;
+    let receipt: StoreReceipt = serde_json::from_value(receipt).ok()?;
+    (receipt.id == entry.id() && receipt.revision > 0).then_some(receipt.revision)
+}
+
 /// `y2-platform app list`.
 pub fn list(root: &Root) -> Programs {
     let entries = runnable(root);
-    let mut programs: Vec<Program> = entries.iter().map(|e| e.shown(None, None)).collect();
+    let mut programs: Vec<Program> = entries
+        .iter()
+        .map(|entry| Program {
+            store_revision: store_revision(root, entry).filter(|_| !entry.is_image()),
+            ..entry.shown(None, None)
+        })
+        .collect();
     let mut rejected = Vec::new();
     for (place, directory) in OFFERS {
         for name in names(root, directory) {

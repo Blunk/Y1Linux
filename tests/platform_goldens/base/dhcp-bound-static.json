@@ -144,7 +144,7 @@
     "mode": "0o600",
     "type": "file"
    },
-   "/run/y2/resolv.conf": {
+   "/run/resolv.conf": {
     "content": [
      "nameserver 192.168.1.1",
      "nameserver 9.9.9.9",
