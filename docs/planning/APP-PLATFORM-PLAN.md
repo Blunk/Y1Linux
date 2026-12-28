@@ -14,7 +14,7 @@ submit apps and a store like the skin store's, and no app may harm a player. Fol
 | Programs that need everything | `full_access`: root as before, asked about on the player, never in the store | Openness stays, and it says what it is. A home needs it (it installs and opens programs) |
 | Files | The session opens them for the app (`openat2`, beneath the two storages, read only) and passes the descriptor | Works on ext4 and exFAT alike; mount options stay as they are |
 | Sound | The session owns the mixer: lowest headphone level, bounded volume | No app can be loud by accident or on purpose |
-| Store packages | Built by GitHub from a public repository at one commit; signed on the owner's computer | What people can read is what players run. Strangers' code never runs beside the key |
+| Store packages | GitHub builds a submission only to test it; the pull request carries its source. The owner's computer builds that source again, in a sandbox without network or home, and signs the result | What was reviewed is what players run, and no program from outside is ever signed. An app runs beside the key only in the simulator, inside that sandbox |
 | Where the store lives | Y2Reborn, beside the skins, with its own keys and format line | One website, no server; a skin key can't sign an app |
 
 ## Permissions (interface 2)
@@ -48,6 +48,11 @@ before installing). The review before the store and withdrawal are for these.
 
 Later, not in this plan: sound that goes on after an app is left, writing into the storages, FM, Bluetooth output, CJK
 text in the SDK.
+
+## State (2026-12-29)
+
+Phases 1 to 4 are written and tested on a computer (Reborn `docs/APP-STORE.md` has the store). Nothing of it has run on a
+player or on GitHub yet, and no image was built: phase 5 is open.
 
 ## Before a release
 
