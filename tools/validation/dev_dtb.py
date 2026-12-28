@@ -61,8 +61,7 @@ CONN_REGS = {
  CONN: (0x18070000,0x1000,0xbdf00000,0x100000,
         0x1100c000,0x100,0x11000780,0x80,0x11000800,0x80,
         0x1020a000,0x200,0xbe000000,0x1600000,0xbf600000,0x1c4000,
-        0x20050000,4,0x2019379c,4,0x20190000,4,0x20195488,4,0x180f0000,0x5c,
-        0x20030000,0x8c0,0x23010000,0x8c0,0x24000000,0x10),
+        0x20050000,4,0x2019379c,4,0x20190000,4,0x20195488,4,0x180f0000,0x5c),
 }
 CONN_RAILS = ('ldo_vcn18','ldo_vcn28','ldo_vcn33_bt','ldo_vcn33_wifi')
 
@@ -313,8 +312,7 @@ def check_connectivity(nodes, handle):
     require(p['compatible']==strings('innioasis,y2-mt6582-connectivity'), 'single connectivity owner')
     require(p['memory-region']==cells(handle('/reserved-memory/high-owned@bdf00000')), 'existing radio exclusion ownership')
     require(p['reg-names']==strings('mcu','conn-emi','btif','tx-dma','rx-dma','ccif','md-rom','md-smem',
-                                    'md-wdt','md-key','md-vector','md-enable','wifi',
-                                    'md-topsm','md-topsm-2g','md-tdd'), 'connectivity resource order')
+                                    'md-wdt','md-key','md-vector','md-enable','wifi'), 'connectivity resource order')
     require(p['interrupts']==cells(*sum(([0,n,8] for n in (50,71,72,185,100,184)),[])), 'actual connectivity IRQs')
     require(p['interrupt-names']==strings('btif','tx-dma','rx-dma','wake','ccif','wifi'), 'connectivity IRQ roles')
     require(p['clocks']==cells(*sum(([handle('/clock-controller@10000000'),n] for n in (22,23,8)),[])) and

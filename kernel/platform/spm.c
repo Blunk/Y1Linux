@@ -409,12 +409,6 @@ int y2_spm_unstarted_md_off(void)
 	raw_spin_unlock_irqrestore(&spm_lock, flags);
 	return ret;
 }
-/* Does MD1 ask for the 26 MHz source (vendor spm_is_md_sleep, inverted)? */
-int y2_spm_md_clock_request(void)
-{
-	if (!smp_load_acquire(&spm_base)) return -EPROBE_DEFER;
-	return !!(readl(spm_base + (SPM_PCM_REG13_DATA - SPM_BASE)) & R13_MD_SRCCLKENI);
-}
 int y2_spm_radio_power(unsigned domain, int on)
 {
 	unsigned long flags; int ret;

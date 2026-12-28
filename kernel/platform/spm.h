@@ -12,7 +12,6 @@ void y2_ccf_boot_state(unsigned *vector, unsigned *enable);
 int y2_ccf_boot_vector(unsigned long entry);
 int y2_spm_radio_power(unsigned domain, int on);
 int y2_spm_unstarted_md_off(void);
-int y2_spm_md_clock_request(void);
 int y2_ccf_md_unconfigured(void);
 int y2_spm_radio_status(unsigned domain);
 int y2_ccf_radio_protect(unsigned domain, bool protect);

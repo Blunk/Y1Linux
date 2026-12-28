@@ -1158,18 +1158,9 @@ static unsigned enable_reg, ccif_regs[8]; static int power, unconfigured, offs, 
 static unsigned readl(unsigned *p) { assert(power == 1); return *p; } /* only while it has power */
 static int y2_ccf_md_unconfigured(void) { return unconfigured; }
 static int y2_spm_radio_status(unsigned d) { assert(d == 1); return power; }
-static int request, releases, wakes, wake_error;
-static int y2_spm_md_clock_request(void) { return request; }
 static int y2_spm_unstarted_md_off(void) { if (off_error) return off_error; offs++; power = 0; return 0; }
 /* The acknowledged isolation: a modem that never ran does not answer it. */
-static int y2_spm_radio_power(unsigned d, int on)
-{
- assert(d == 1);
- if (on) { wakes++; power = 1; return wake_error; }
- isolations++; power = 0; return 0;
-}
-/* The requests are released while the modem has power, then it goes off. */
-static int md_unstarted_off(struct y2_conn *c) { (void)c; assert(power == 1); releases++; request = 0; return y2_spm_unstarted_md_off(); }
+static int y2_spm_radio_power(unsigned d, int on) { assert(d == 1 && !on); isolations++; power = 0; return 0; }
 ''' + function(source, 'md_unstarted').replace('m->ccif+4', 'm->ccif+1').replace('m->ccif+0x10', 'm->ccif+4')
           + function(source, 'y2_md_park') + r'''
 static int isolate(struct y2_conn *c)
@@ -1183,7 +1174,7 @@ int main(void) {
  struct y2_conn c = { .md = &m };
  /* As LK leaves it: off once before the first sleep, untouched at the next ones. */
  power = unconfigured = 1;
- request = 1; assert(!y2_md_park(&c) && c.md_parked && offs == 1 && !power && releases == 1 && !request);
+ assert(!y2_md_park(&c) && c.md_parked && offs == 1 && !power);
  assert(!y2_md_park(&c) && offs == 1);
  /* The radios start later: nothing left to isolate, no unanswered handshake. */
  assert(!isolate(&c) && !isolations && offs == 1);
@@ -1195,35 +1186,9 @@ int main(void) {
  power = 1; c.md_owned = true; assert(!y2_md_park(&c) && power == 1); c.md_owned = false;
  c.calibrated = true; assert(!y2_md_park(&c) && power == 1); c.calibrated = false;
  /* Already off, unreadable, or it does not go off: reported, never recorded as parked. */
- power = 0; assert(!y2_md_park(&c) && !c.md_parked && !wakes);
- /* Off with its clock request still raised: woken once to take it back. */
- request = 1; assert(!y2_md_park(&c) && c.md_parked && wakes == 1 && !request && !power);
- c.md_parked = false; request = 1; wake_error = -ETIMEDOUT;
- assert(y2_md_park(&c) == -ETIMEDOUT && !power && !c.md_parked); wake_error = 0;
- unconfigured = 0; assert(y2_md_park(&c) == -EBUSY && !power && !c.md_parked); unconfigured = 1;
- request = 0;
+ power = 0; assert(!y2_md_park(&c) && !c.md_parked);
  power = -EIO; assert(y2_md_park(&c) == -EIO);
  power = 1; off_error = -EIO; assert(y2_md_park(&c) == -EIO && !c.md_parked);
- return 0;
-}
-''')
-        # Before a sleep the requests are released first; a radio start leaves that to the firmware.
-        self.assertNotIn('md_unstarted_off(c)', calibrate)
-        off = function(source, 'md_unstarted_off')
-        steps = [off.index(s) for s in ('y2_md_release(&io)', 'md_wait_request_dropped()', 'y2_spm_unstarted_md_off()')]
-        self.assertEqual(steps, sorted(steps), 'power goes only after the request had time to fall')
-        run_c(r'''
-#include <assert.h>
-#include <errno.h>
-static int falls_after, slept, error;
-static int y2_spm_md_clock_request(void) { return error ? error : slept < falls_after; }
-static void msleep(unsigned ms) { slept += ms; }
-''' + function(source, 'md_wait_request_dropped') + r'''
-int main(void) {
- assert(md_wait_request_dropped() == 0 && !slept);
- falls_after = 40; assert(md_wait_request_dropped() == 40);
- slept = 0; falls_after = 1000000; assert(md_wait_request_dropped() == -ETIMEDOUT && slept <= 1005);
- error = -EIO; slept = 0; assert(md_wait_request_dropped() == 0 && !slept);
  return 0;
 }
 ''')
@@ -1231,40 +1196,6 @@ int main(void) {
         suspend = function((ROOT/'kernel/platform/connectivity/core.c').read_text(), 'suspend')
         self.assertRegex(suspend, r'mutex_lock\(&c->lifecycle\);\s+ret=y2_md_park\(c\);\s+mutex_unlock')
         self.assertIn('return pm_runtime_force_suspend(dev);', suspend[suspend.index('if (ret) dev_warn'):])
-
-    def test_release_sequence_masks_every_request_and_survives_a_silent_halt(self):
-        run_c(r'''
-#include <assert.h>
-#include <errno.h>
-#include "connectivity/md-release.h"
-struct slot { unsigned address, value; };
-static struct slot slots[64]; static unsigned used, delays, silent;
-static unsigned *slot(unsigned address)
-{
- assert((address >= 0x20030000 && address < 0x200308c0) || (address >= 0x23010000 && address < 0x230108c0) ||
-        address == 0x24000000);
- for (unsigned i = 0; i < used; i++) if (slots[i].address == address) return &slots[i].value;
- assert(used < 64); slots[used].address = address; slots[used].value = 0xa5; return &slots[used++].value;
-}
-static unsigned rd(void *c, unsigned a) { (void)c; return a == 0x24000000 && silent ? 0 : *slot(a); }
-static void wr(void *c, unsigned a, unsigned v) { (void)c; *slot(a) = v; }
-static void delay(unsigned us) { delays += us; }
-int main(void) {
- struct y2_spm_io io = { 0, rd, wr, delay };
- for (silent = 0; silent < 2; silent++) {
-  used = delays = 0;
-  assert(y2_md_release(&io) == (silent ? -ETIMEDOUT : 0));
-  assert(delays == (silent ? 10000 : 0) && *slot(0x24000000) == 1);
-  for (unsigned i = 0; i < 5; i++) assert(*slot(0x23010800 + 4*i) == 0x200);
-  assert(*slot(0x200308b0) == ~0U && *slot(0x230108b0) == ~0U);
-  assert(*slot(0x20030830) == ~0U && *slot(0x20030834) == ~0U);
-  assert(*slot(0x23010830) == ~0U && *slot(0x23010834) == ~0U);
-  assert(!*slot(0x20030018) && !*slot(0x23010018) && !*slot(0x2301001c));
-  assert(*slot(0x20030800) == 0x0005229a);
- }
- return 0;
-}
-''')
 
 if __name__ == '__main__':
     unittest.main()

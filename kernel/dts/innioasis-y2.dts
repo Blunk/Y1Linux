@@ -328,11 +328,9 @@
               <0x1100c000 0x100>, <0x11000780 0x80>, <0x11000800 0x80>,
               <0x1020a000 0x200>, <0xbe000000 0x1600000>, <0xbf600000 0x1c4000>,
               <0x20050000 4>, <0x2019379c 4>, <0x20190000 4>, <0x20195488 4>,
-              <0x180f0000 0x5c>,
-              <0x20030000 0x8c0>, <0x23010000 0x8c0>, <0x24000000 0x10>;
+              <0x180f0000 0x5c>;
         reg-names = "mcu", "conn-emi", "btif", "tx-dma", "rx-dma",
-                    "ccif", "md-rom", "md-smem", "md-wdt", "md-key", "md-vector", "md-enable", "wifi",
-                    "md-topsm", "md-topsm-2g", "md-tdd";
+                    "ccif", "md-rom", "md-smem", "md-wdt", "md-key", "md-vector", "md-enable", "wifi";
         interrupts = <GIC_SPI 50 IRQ_TYPE_LEVEL_LOW>, <GIC_SPI 71 IRQ_TYPE_LEVEL_LOW>,
                      <GIC_SPI 72 IRQ_TYPE_LEVEL_LOW>, <GIC_SPI 185 IRQ_TYPE_LEVEL_LOW>,
                      <GIC_SPI 100 IRQ_TYPE_LEVEL_LOW>, <GIC_SPI 184 IRQ_TYPE_LEVEL_LOW>;
