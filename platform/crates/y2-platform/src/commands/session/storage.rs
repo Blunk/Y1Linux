@@ -50,7 +50,11 @@ impl Files {
         }
         let (root, busy) = (root.clone(), self.busy.clone());
         let work = move || {
-            let sent = match open(&root, &name) {
+            let found = open(&root, &name);
+            // Free before the answer: the app may ask for the next file as soon as it has this one.
+            // Answering can't hang, the connection doesn't block.
+            busy.store(false, Ordering::Release);
+            let sent = match found {
                 Ok(file) => {
                     sys::send_descriptor(stream.as_fd(), b"{\"ok\":true}\n", file.as_fd()).is_ok()
                 }
@@ -63,7 +67,6 @@ impl Files {
             if !sent {
                 let _ = stream.shutdown(std::net::Shutdown::Both);
             }
-            busy.store(false, Ordering::Release);
         };
         let started = std::thread::Builder::new()
             .name("app-files".into())
