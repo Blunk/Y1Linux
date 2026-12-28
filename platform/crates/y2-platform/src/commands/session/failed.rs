@@ -86,9 +86,10 @@ fn give_up(session: &Session, action: Option<&str>) {
 pub fn show(session: &Session) -> Result<Failed, Failure> {
     let root = &session.root;
     give_up(session, None);
+    // Before the screen: a card changed from the moment it shows counts.
+    let card = root.path(CARD).exists();
     let mut screen = Screen::show(root);
     save_report(root);
-    let card = root.path(CARD).exists();
     let mut waited = 0;
     while root.path(CARD).exists() == card {
         if session.pause(LOOK)? || session.shutting_down() {
