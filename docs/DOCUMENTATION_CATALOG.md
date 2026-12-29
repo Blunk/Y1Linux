@@ -376,7 +376,7 @@ Indexed pages: **392**. Explicit scope notices: **229**.
 | [Y1 power plan](planning/Y1-POWER-PLAN.md) | Milestone D: power-off, the Y2 power daemon with a Y1 battery profile, CPU scaling at fixed VPROC; stock facts; staged admission |
 | [Y1 Reborn plan](planning/Y1-REBORN-PLAN.md) | Milestone E: Y2Reborn on the Y1; source review, GPU (Lima on the Mali-400, MFG domain), first UI, sound, power off, screen timeout, sleep: all PASS |
 | [Y1 data plan](planning/Y1-DATA-PLAN.md) | Milestone B: Y2DATA on USRDATA through a guarded loop, created offline like the Y2's; staged admission |
-| [Y1 MTP plan](planning/Y1-MTP-PLAN.md) | Milestone B3: music over MTP with the Y2's umtprd, a configfs gadget built by PID1, one storage `/data/music`; admission |
+| [Y1 MTP plan](planning/Y1-MTP-PLAN.md) | Milestone B3: music over MTP with the Y2's umtprd, a configfs gadget built by PID1, one storage (Internal Storage, else `/data/music`); admission; how it differs from the Y2 and why (§13) |
 | [Y1 charge-mode plan](planning/Y1-CHARGE-MODE-PLAN.md) | Robust charging: a charge-only mode in PID1, the latched-fault fix, wall chargers, the full charge; admission |
 | [Y1 boot splash plan](planning/Y1-BOOT-SPLASH-PLAN.md) | The Y2's quiet boot on the Y1: loglevel 3, PID1 text on serial, reborn-splash before the services |
 | [Y1 Bluetooth plan](planning/Y1-BLUETOOTH-PLAN.md) | Bluetooth by adapting the Y2's connectivity driver: same core, Y1 register map and firmware, staged to hci0; admission |

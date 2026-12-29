@@ -194,3 +194,38 @@ without the Y2's RX event counters), called from `musb_ep_restart_resume_work` f
 TX → `txstate`, RX → `rxstate` (serves a waiting packet, never flushes); `musb_ep_restart()` with its flush stays
 for the restarts after a halt (`musb_gadget_ep0.c`, `musb_gadget.c` set-halt), as on the Y2. Build
 `out/y1-twenty-seventh-boot-2`, BOOTIMG sha256 `e9b57b6de17949e7b9125cf32d11be013e0e011dfc6ec0798410da5eac9d8eb8`.
+
+## 13. How the Y1's MTP differs from the Y2's — 2026-12-29
+
+Read from the source at 9.3.81 (`840c9aa7`); nothing was run on a player for this comparison.
+
+**Shared**: `umtprd` v1.9.1 with the same patches (`buildroot/package/y2-mtp/`, `tools/usb/mtp-safe.c`), its buffer
+sizes, the USB IDs (`0525:a4aa`) and the receipt `/run/y2/usb-transfer.json` that makes Reborn rescan.
+
+| | Y2 | Y1 |
+| --- | --- | --- |
+| Managed by | the service daemon (`platform/crates/y2-platform/src/commands/service/usb.rs`, `usb/`) | `initramfs/y1-mtp/etc/init.d/S45y1-mtp` |
+| Gadget | built by the daemon: MTP + ECM, or ACM + ECM in developer mode | built by PID1 (`initramfs/y1-gadget.h`): ECM + ACM; the script adds MTP |
+| Storages | Internal Storage, SD Card, and Firmware or Old Storage when needed; they join and leave live | one, chosen at boot: Internal Storage (`/media/internal/music`), else Music (`/data/music`) |
+| SD card as a USB drive | yes (`usb/disk.rs`) | no |
+| USB transfers | Inventra DMA | PIO only (`MUSB_PIO_ONLY`) |
+| Controller glue | the project's own (`kernel/platform/usb.c`) | mainline `USB_MUSB_MEDIATEK` with the Y1's patches |
+
+**Why**:
+
+- The daemon also mounted cards read-write and wrote RECOVERY/MISC with the Y2's layout, so the Y1 did not take it
+  over (§1). It runs there now with `network_only` and `updates` (`initramfs/y1-update/etc/y2linux/service-policy.json`),
+  which skips its USB and storage parts.
+- The Y2's Internal Storage view requires the ext4 Y2Media partition with its fixed start, size and UUID
+  (`usb/views.rs`). The Y1's is the owner's FAT on the built-in microSD, and there is no removable card to show or lend.
+- MT6572 and MT6582 have separate kernel patch sets; the lost-packet fix had to be ported (0035, §12).
+- ACM stays on because it carries the Y1's rescue shell.
+
+**Speed**: 3.9 MB/s for one 9 MB upload on the Y1 (§12); 9–10 MB/s in the Y2's
+[internal storage notes](../knowledge/internal-storage.md), PIO-bound. Not measured side by side.
+
+**Open: recovery after `umtprd` exits** (INFERRED from the source, not tested). When its FunctionFS endpoints close,
+the kernel unbinds the whole gadget, USB SSH included. The Y2's daemon notices and sets the gadget up again
+(`lost_bind` and the restart in `usb.rs`). The Y1's `supervise` only starts `umtprd` again: nothing binds the UDC or
+mounts the "notmounted" storage, so USB should stay down until the script or the player is restarted. To check: kill
+`umtprd` over Wi-Fi SSH. Likely fix: wait for the endpoints, bind and mount after every start, not only the first.
