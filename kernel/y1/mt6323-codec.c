@@ -13,7 +13,9 @@
  * The headphone jack: stock's ACCDET plug switch, EINT0 on GPIO135, read as a GPIO (low with a plug in, measured on
  * the owner's Y1, 2026-11-09). Each edge restarts a 250 ms quiet period (stock: 256 ms EINT debounce), then the
  * level is reported on the card's jack "Headphone" (input "Y2Audio Headphone", SW_HEADPHONE_INSERT), the Y2's
- * name, so Reborn follows it unchanged. Stock's ACCDET block (headset type, the hook key) is not used.
+ * name, so Reborn follows it unchanged. Stock's ACCDET block (headset type, the hook key) is not used. The sysfs
+ * file "jack" says whether the jack was read yet, as the Y2's y2_hp/jack does: "state=-1", 0 or 1 (the platform's
+ * /run/y2/hardware/headphone-state).
  */
 #include <linux/delay.h>
 #include <linux/devm-helpers.h>
@@ -217,8 +219,9 @@ static void y1_jack_read(struct y1_codec *c)
 		return;
 	if (plugged)
 		y1_jack_quiet_speaker(c, c->component->card);
-	c->jack_state = plugged;
+	/* The switch first: whoever reads a known state may read the switch next. */
 	snd_soc_jack_report(&c->jack, plugged ? SND_JACK_HEADPHONE : 0, SND_JACK_HEADPHONE);
+	WRITE_ONCE(c->jack_state, plugged);
 }
 
 static void y1_jack_work(struct work_struct *work)
@@ -294,6 +297,16 @@ static int y1_jack_init(struct platform_device *pdev, struct y1_codec *c)
 	return ret ? dev_err_probe(&pdev->dev, ret, "headphone jack interrupt\n") : 0;
 }
 
+static ssize_t jack_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct y1_codec *c = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "state=%d\n", READ_ONCE(c->jack_state));
+}
+static DEVICE_ATTR_RO(jack);
+static struct attribute *y1_codec_attrs[] = { &dev_attr_jack.attr, NULL };
+ATTRIBUTE_GROUPS(y1_codec);
+
 static int y1_codec_probe(struct platform_device *pdev)
 {
 	struct mt6397_chip *chip = dev_get_drvdata(pdev->dev.parent);
@@ -307,6 +320,7 @@ static int y1_codec_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	c->map = chip->regmap;
 	c->volume = 2; /* stock's power-up gain */
+	c->jack_state = -1;
 	mutex_init(&c->lock);
 	platform_set_drvdata(pdev, c);
 	ret = y1_jack_init(pdev, c);
@@ -320,7 +334,7 @@ static const struct of_device_id y1_codec_match[] = { { .compatible = "innioasis
 MODULE_DEVICE_TABLE(of, y1_codec_match);
 static struct platform_driver y1_codec_driver = {
 	.probe = y1_codec_probe,
-	.driver = { .name = "y1-mt6323-codec", .of_match_table = y1_codec_match },
+	.driver = { .name = "y1-mt6323-codec", .of_match_table = y1_codec_match, .dev_groups = y1_codec_groups },
 };
 module_platform_driver(y1_codec_driver);
 MODULE_DESCRIPTION("Innioasis Y1 MT6323 audio codec (headphones, headphone jack)");

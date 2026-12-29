@@ -1,8 +1,9 @@
 //! `/run/y2/hardware/`: links with stable names to this player's own devices, so a program names
-//! none of its chips (Y2Reborn #260). Another player's platform makes its own links; a name without
-//! a device has no link. docs/developer/PROGRAMS.md lists them.
+//! none of its chips (Y2Reborn #260). The Y2 and the Y1 (docs/planning/Y1-REBORN-PLAN.md §18) are
+//! looked up side by side: each has its own drivers, and a name without a device has no link.
+//! docs/developer/PROGRAMS.md lists them.
 // SPDX-License-Identifier: GPL-2.0-only
-use crate::reply::Failure;
+use crate::{commands::service::radiofw::Reviewed, reply::Failure};
 use std::{
     fs,
     os::unix::fs::symlink,
@@ -16,8 +17,16 @@ const INPUTS: [(&str, &str); 2] = [
     ("headphone-switch", "Y2Audio Headphone"),
     ("vibration", "regulator-haptic"),
 ];
-/// The DAC (I2C address 0x30) sits on bus 0 or 1, by probe order.
-const DAC: [(&str, &str); 2] = [("headphone-state", "jack"), ("dac-hold", "hold")];
+/// The Y2's DAC (I2C address 0x30) sits on bus 0 or 1, by probe order; the Y1's codec is in its PMIC
+/// and needs no hold.
+const SOUND: [(&str, &str); 3] = [
+    ("headphone-state", "/sys/bus/i2c/devices/*-0030/y2_hp/jack"),
+    (
+        "headphone-state",
+        "/sys/bus/platform/drivers/y1-mt6323-codec/*/jack",
+    ),
+    ("dac-hold", "/sys/bus/i2c/devices/*-0030/y2_hp/hold"),
+];
 const FM: &str = "/sys/devices/platform/18070000.connectivity/fm";
 /// What the tuner needs from the owner's stock firmware: these links are there before the files.
 const FM_FIRMWARE: [(&str, &str); 2] = [
@@ -49,17 +58,19 @@ pub fn publish(root: &Root) -> Result<(), Failure> {
             link(name, &device)?;
         }
     }
-    for (name, file) in DAC {
-        let found = root.glob(&format!("/sys/bus/i2c/devices/*-0030/y2_hp/{file}"));
-        if let Some(path) = found.first() {
+    for (name, pattern) in SOUND {
+        if let Some(path) = root.glob(pattern).first() {
             link(name, path)?;
         }
     }
     let tuner = root.path(FM);
     if tuner.is_dir() {
+        // Where this player's kernel reads its radio firmware and `radiofw` puts the owner's.
+        let firmware = Reviewed::of(root).map_err(|error| Failure::value(error.text()))?;
+        let firmware = root.path(&firmware.target);
         link("fm", &tuner)?;
         for (name, file) in FM_FIRMWARE {
-            link(name, &root.path("/lib/firmware/mediatek/mt6582").join(file))?;
+            link(name, &firmware.join(file))?;
         }
     }
     Ok(())
@@ -100,5 +111,32 @@ mod tests {
         assert!(links.join("fm/power").exists());
         assert!(fs::symlink_metadata(links.join("fm-firmware-patch")).is_ok());
         assert!(!links.join("fm-firmware-patch").exists());
+    }
+
+    #[test]
+    fn the_y1_has_its_own_jack_state_and_firmware_folder() {
+        let fixture = Fixture::new();
+        let codec = "/sys/bus/platform/drivers/y1-mt6323-codec/mt6323-codec/jack";
+        let set = include_str!(
+            "../../../../../../initramfs/y1-bluetooth/etc/y2linux/radio-firmware.json"
+        );
+        fixture
+            .put("/sys/class/input/event3/device/name", "Y2Audio Headphone\n")
+            .put(codec, "state=0\n")
+            .put(&format!("{FM}/power"), "0\n")
+            .put("/etc/y2linux/radio-firmware.json", set);
+        publish(&fixture.root).ok().unwrap();
+        let target = |name: &str| fs::read_link(fixture.path(LINKS).join(name)).ok();
+        assert_eq!(target("headphone-state"), Some(fixture.path(codec)));
+        assert_eq!(
+            target("headphone-switch"),
+            Some(fixture.path("/dev/input/event3"))
+        );
+        assert_eq!(
+            target("fm-firmware-coeff"),
+            Some(fixture.path("/data/firmware/mt6572/mt6627_fm_v1_coeff.bin"))
+        );
+        assert_eq!(target("dac-hold"), None);
+        assert_eq!(target("vibration"), None);
     }
 }

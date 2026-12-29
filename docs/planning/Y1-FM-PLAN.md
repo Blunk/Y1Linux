@@ -45,7 +45,7 @@ tuner, while the stock driver's `mt6627_i2s_info_get` reports a static 48000 and
 - **Platform** (`radiofw/fm.rs`, `copy.rs`): the pair goes into the image's own firmware directory
   (`/data/firmware/mt6572` on the Y1); a later copy of either package's `system.img` supplies it (the Y1's
   firmware set rejects the Y2's image, so before this a Y2 copy was kept and FM never taken) and is then deleted.
-- **Reborn** (`reborn-platform/src/fm.rs`): the firmware is looked for in the Y2's directory and the Y1's; the
+- **Reborn** (since 2026-12-29 the platform names the files, [Y1-REBORN-PLAN.md §18](Y1-REBORN-PLAN.md); before, `reborn-platform/src/fm.rs`): the firmware is looked for in the Y2's directory and the Y1's; the
   capture is found by name in `/proc/asound/pcm`, as on the Y2 (§2a; first, without `/proc/asound` on the Y1,
   the only capture node in `/dev/snd`).
 - **Tests**: `test_y1_connectivity` (shared sources incl. `stp.c` and `fm.c`; FM on = function + audio pins, no

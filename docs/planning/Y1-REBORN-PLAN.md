@@ -364,3 +364,26 @@ the above in it), `rootfs.ext4` sha256 `0758be8294fa233ae88c205568cd6e92f3ab2242
 Run: a quick centre press selects; a 1–3 s hold, released, turns the screen off and a centre press wakes it; a hold
 of about 5 s powers off; the charge screen still starts the system on a 2 s hold.
 **Run — PASS — 2026-11-12**: both images written; the centre hold sends the Y1 to sleep (owner: "works as expected").
+
+## 18. Upstream's session and hardware names — 2026-12-29
+
+Upstream 9.3.74 to 9.3.81 made Reborn one program of the platform and took the chip names out of it (Y2Reborn #260),
+so the Y1 needs no hardware code in Reborn any more; its jack and FM commits are dropped. What the Y1 gives instead:
+
+- **`/run/y2/hardware`** (`y2-platform` `session/hardware.rs`): `headphone-switch` and `fm` are found as on the Y2.
+  `headphone-state` is the Y1 codec's new sysfs file `jack` (`state=-1`, 0 or 1, as the Y2's `y2_hp/jack`). The
+  `fm-firmware-*` links point into the `target` of `/etc/y2linux/radio-firmware.json` (`/data/firmware/mt6572`). No
+  `dac-hold` and no `vibration`.
+- **Start**: `S90y1-reborn` runs `y2-platform session-daemon` under `platform-supervise` instead of its own restart
+  loop. Sleep, shutdown, the update health check and Apps find Reborn through the session's `/run/y2/front.json`;
+  `/run/reborn/process.pid` is no longer read. The Y2's `boot-gate` is left out: it waits up to 45 s for the
+  MT6582's factory and calibration records. The RAM `/data` fallback and `tap_power_ms` stay.
+- **After five failed starts** the screen says "Couldn't Start" and an error report is saved. A new try on a card
+  change never comes on the Y1 (`mmcblk1` is its built-in card); after ten minutes on battery it powers off.
+- **Apps**: the kernel has `CONFIG_SECCOMP_FILTER`. App sound stays silent: the session's volume is the CS43131's
+  0 to 255 and it needs `HP Output Level`; the Y1's Master is 0 to 7. An output whose level cannot be set is left off.
+- **F92** (power-off wait without a limit): no effect on the Y1, whose charger node has no `innioasis,rgu`, so neither
+  power-off handler is registered.
+
+Device: **NOT_RUN**. Owed: start, jack in and out at start and while playing, FM, screen off and system sleep, power
+off, restart, an update with its health check, an app opened and left.

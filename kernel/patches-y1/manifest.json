@@ -493,7 +493,7 @@
     {
       "path": "sound/soc/mediatek/y1-mt6323-codec.c",
       "source": "kernel/y1/mt6323-codec.c",
-      "sha256": "555a3ff52336b5705890b891b8883ecb35d70bbe63c603a7138071f9591f6dd8"
+      "sha256": "567feecceb062e3bd86604cadc226710900c3ac08ca2ddd0d9ea90cb4912e025"
     },
     {
       "path": "drivers/soc/mediatek/pmic-audio-policy.h",

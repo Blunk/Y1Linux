@@ -10586,3 +10586,19 @@ observed on the Y1.
 | Latched stop fault | one refused PMIC write, 2026-11 | open; logged since C0, no recurrence recorded |
 
 **Gate decision:** source work and an owner test build. Not a release authorization: the device run comes first.
+
+## Y1 on upstream 9.3.81 (session, hardware names, Apps): scope audit — 2026-12-29
+
+**Boundary:** the Y1 takes over upstream's session daemon, `/run/y2/hardware` and isolated apps. Kernel: a read-only
+sysfs file in the codec driver, `CONFIG_SECCOMP` and `CONFIG_SECCOMP_FILTER`. No memory layout, partition or `/data`
+schema change. Plan: [Y1-REBORN-PLAN.md §18](Y1-REBORN-PLAN.md).
+
+**Evidence:** source review and host tests; the last Y1 device results are those of 9.3.71.1 and older.
+
+| Area | State | Gap |
+| --- | --- | --- |
+| Start, sleep, shutdown, update health | through the session daemon | NOT_RUN on a Y1 |
+| Jack and FM | by the platform's names | NOT_RUN on a Y1 |
+| Apps | isolation available | no sound on the Y1; NOT_RUN |
+
+**Gate decision:** source work and an owner test build. Not a release authorization: the device run comes first.

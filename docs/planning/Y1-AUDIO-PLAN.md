@@ -261,6 +261,8 @@ speaker; with headphones in, in the headphones.
 
 ### 14.1 Reborn reads the jack as plain ALSA — 2026-11-09
 
+Superseded on 2026-12-29 by the platform's names ([Y1-REBORN-PLAN.md §18](Y1-REBORN-PLAN.md)).
+
 **Why.** The owner wants no hardware-dependent jack code in userspace. Reborn found the jack by the input
 device name "Y2Audio Headphone" and read the Y2-only `*-0030/y2_hp/jack` file to learn whether the CS43131
 poll had read the detector yet; the Y1 needed its own case for that file (Reborn `b23f8dd`).
