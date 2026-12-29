@@ -671,3 +671,42 @@ fn without_a_picture_to_keep_the_switch_is_dark() {
     assert_eq!(fs::read_to_string(light).unwrap(), "4\n");
     player.stop().unwrap();
 }
+
+#[test]
+fn holding_back_in_an_app_starts_the_home_with_its_apps_open() {
+    let (mut player, stop) = Player::new();
+    let log = player.log_path();
+    player.image_home(&format!(
+        "echo \"apps=$Y2_SESSION_APPS\" >> {log}\nwhile :; do sleep 0.02; done"
+    ));
+    player.install("tool", "app", "time.sleep(60)");
+    // Bit 158 (Back) of the device's keys; a pipe stands in for its node.
+    let word = 158 / libc::c_ulong::BITS;
+    let bitmap = format!(
+        "{:x}{}",
+        1u64 << (158 % libc::c_ulong::BITS),
+        " 0".repeat(word as usize)
+    );
+    player
+        .fixture
+        .put("/sys/class/input/event0/device/capabilities/key", &bitmap)
+        .mkdir("/dev/input");
+    let node = player.fixture.path("/dev/input/event0");
+    let made = std::process::Command::new("mkfifo").arg(&node).status();
+    assert!(made.unwrap().success());
+    // Open for both, so that neither end waits for the other.
+    let mut button = fs::File::options()
+        .read(true)
+        .write(true)
+        .open(&node)
+        .unwrap();
+    player.start(stop);
+    player.wait("the home", |p| p.count("apps=") == 1);
+    player.ask("open", Some("tool")).unwrap();
+    player.wait("the app", |p| p.front().as_deref() == Some("tool"));
+    let mut press = vec![0u8; 2 * std::mem::size_of::<libc::c_long>()];
+    press.extend([1, 0, 158, 0, 1, 0, 0, 0]);
+    std::io::Write::write_all(&mut button, &press).unwrap();
+    player.wait("the home with its apps", |p| p.count("apps=tool") == 1);
+    player.stop().unwrap();
+}

@@ -30,7 +30,7 @@
 #include <xf86drmMode.h>
 
 enum { FRAME_MS = 33, DARKEN_FRAMES = 7, LONGEST_MS = 40000, DOTS = 3, DOT_GAP = 20, DOT_RADIUS = 4 };
-#define DARKEST 72 /* of 256: how bright the left program's picture stays */
+#define DARKEST 40 /* of 256: how bright the left program's picture stays */
 
 typedef struct {
     int theirs, ours; /* the program's open file of the display, and one of its own */
@@ -238,7 +238,7 @@ int main(int argc, char **argv) {
     if (!take_over(&c)) return 1;
     tell("1\n");
 
-    unsigned middle = back ? c.height / 2 : c.height * 5 / 6;
+    unsigned middle = c.height * 5 / 6;
     long started = now_ms();
     for (int frame = 0; !stopped; frame++) {
         unsigned bright = 256;
