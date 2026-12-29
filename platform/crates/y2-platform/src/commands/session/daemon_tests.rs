@@ -86,7 +86,7 @@ impl Player {
     }
 
     fn offer(&self, id: &str, role: &str, text: &str) -> String {
-        let folder = format!("/media/internal/Apps/{id}");
+        let folder = format!("/media/internal/music/Apps/{id}");
         let manifest = json!({"schema": 1, "id": id, "name": id, "version": "1", "api": 1,
             "role": role, "exec": "bin/run"});
         self.fixture
@@ -526,6 +526,19 @@ fn an_app_runs_as_its_own_user_and_can_ask_nothing_about_others() {
         Some("tool"),
         "nothing it asked was done"
     );
+    player.ask("close", None).unwrap();
+    player.wait("the home again", |p| p.front().as_deref() == Some("player"));
+    player.stop().unwrap();
+}
+
+#[test]
+fn an_app_opened_over_another_one_opens() {
+    let mut player = with_app(json!([]), "time.sleep(60)");
+    player.install("other", "app", "time.sleep(60)");
+    player.ask("open", Some("tool")).unwrap();
+    player.wait("the first app", |p| p.front().as_deref() == Some("tool"));
+    player.ask("open", Some("other")).unwrap();
+    player.wait("the second app", |p| p.front().as_deref() == Some("other"));
     player.ask("close", None).unwrap();
     player.wait("the home again", |p| p.front().as_deref() == Some("player"));
     player.stop().unwrap();

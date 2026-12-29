@@ -16,7 +16,8 @@ pub const LOGS: &str = "/data/logs/session";
 pub const LAST_FAILURE: &str = "/data/system/platform/program-last.json";
 /// Where a program ready to install lies.
 const OFFERS: [(Place, &str); 2] = [
-    (Place::Internal, "/media/internal/Apps"),
+    // Internal Storage as a computer shows it (service/usb.rs).
+    (Place::Internal, "/media/internal/music/Apps"),
     (Place::Sd, "/media/sd/Apps"),
 ];
 const MANIFEST_LIMIT: usize = 16_384;

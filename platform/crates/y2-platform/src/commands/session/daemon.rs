@@ -303,7 +303,11 @@ impl Session {
             let end = match end {
                 End::Open(app) => {
                     attempts = 0;
-                    self.app(&app)?
+                    let mut end = self.app(&app)?;
+                    while let End::Open(next) = end {
+                        end = self.app(&next)?;
+                    }
+                    end
                 }
                 end @ (End::Exited(_) | End::NoFirstFrame) => {
                     match self.after(&home, &end, seconds, &mut attempts) {

@@ -15557,7 +15557,7 @@
    "reads": [
     "/usr/share/y2linux/programs",
     "/data/apps",
-    "/media/internal/Apps",
+    "/media/internal/music/Apps",
     "/media/sd/Apps",
     "/data/system/platform/home.json",
     "/run/y2/front.json"

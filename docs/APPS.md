@@ -30,7 +30,7 @@ An app is one folder with a file named `manifest.json` in it.
 1. Connect the player to your computer, or put its SD card into the computer.
 2. Make a folder named **Apps** on Internal Storage or on the SD card, if there is none.
 3. Copy the app's folder into it, so that you have, for example, `Apps/hello/manifest.json`.
-4. On the player, open **Home > Apps**. Apps is on Home as soon as there is one.
+4. On the player, open **Home > Apps**. (Not there? **Settings > Library > Home Menu** puts it back.)
 5. Choose the app, then **Install**. The player copies it to its own storage; you can delete the folder in **Apps**
    afterwards.
 
