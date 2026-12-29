@@ -385,5 +385,8 @@ so the Y1 needs no hardware code in Reborn any more; its jack and FM commits are
 - **F92** (power-off wait without a limit): no effect on the Y1, whose charger node has no `innioasis,rgu`, so neither
   power-off handler is registered.
 
-Device: **NOT_RUN**. Owed: start, jack in and out at start and while playing, FM, screen off and system sleep, power
-off, restart, an update with its health check, an app opened and left.
+Device, release build `out/release-y1-9.3.81` (Y2Linux `c9e31c68`, Reborn `5c6fb1ab`), 2026-12-29, written with
+mtkclient over 9.3.71.2 and read back identical: **start PASS**. The session daemon runs Reborn (first picture 14 s
+after the kernel's start, `front.json` names it), the five links are there and `headphone-state` reads `state=0`. The
+owner tried the build and found it fine; no list of single checks was kept. Owed: an update with its health check and
+an app opened and left.
