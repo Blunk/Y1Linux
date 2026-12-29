@@ -398,7 +398,7 @@
     {
       "path": "drivers/power/supply/innioasis-mt6323-charger.c",
       "source": "kernel/platform/mt6323-charger.c",
-      "sha256": "2c4f65d8d6e4da377b2d03e1dd232b3ec82eccf28d19fb547644e6a997fb1468"
+      "sha256": "2a4b859c991f04263061c2f6df1cb3e1cd04a0b50bc7673130c13211781ad5fc"
     },
     {
       "path": "include/linux/usb/y1-bc11.h",
@@ -443,7 +443,7 @@
     {
       "path": "drivers/power/supply/poweroff-policy.h",
       "source": "kernel/platform/poweroff-policy.h",
-      "sha256": "72e2c7e6e8ca40a72b13e730f166f6e47875c78562973d1c16fbc92019c24815"
+      "sha256": "1c9f222bcf2ea60d451d9c18c886c8639caf7641b23b4637b6b0651a6a606eb7"
     },
     {
       "path": "drivers/power/supply/charge-table.h",
