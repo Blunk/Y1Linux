@@ -28,7 +28,7 @@ def stub(base, name, body):
     path.chmod(0o755)
 
 
-def fake_root(tmp, controller_path=CARD, filesystem='vfat'):
+def fake_root(tmp, controller_path=CARD, filesystem='vfat', check=0):
     """A root below `tmp` with the commands S03 calls recorded: mount appends to mountinfo."""
     base = Path(tmp)
     for d in ('bin', 'run', 'dev', 'media', 'proc/self', 'proc/sys/kernel/random'):
@@ -39,11 +39,13 @@ def fake_root(tmp, controller_path=CARD, filesystem='vfat'):
     (base / 'dev/kmsg').write_text('')
     log = base / 'calls'
     stub(base, 'readlink', f'echo {controller_path}\n')
-    stub(base, 'blkid', f'echo "$1: UUID=\\"0CDF-1366\\" TYPE=\\"{filesystem}\\""\n')
+    stub(base, 'blkid', f'[ "$*" = "-p -s TYPE -o value $6" ] || exit 4\nfor dev; do :; done\n'
+                        f'[ "$dev" = /dev/mmcblk1p1 ] && echo "{filesystem}"\n')
     stub(base, 'blockdev', f'echo "blockdev $*" >> {log}\n')
     stub(base, 'mount', f'echo "mount $*" >> {log}\n'
-                        f'echo "41 26 179:1 / {base}/media/internal rw - vfat /dev/mmcblk1p1 rw" '
+                        f'echo "41 26 179:1 / {base}/media/internal rw - {filesystem} /dev/mmcblk1p1 rw" '
                         f'>> {base}/proc/self/mountinfo\n')
+    stub(base, 'e2fsck', f'echo "e2fsck $*" >> {log}\nexit {check}\n')
     stub(base, 'umount', f'echo "umount $*" >> {log}\n')
     return base
 
@@ -81,6 +83,7 @@ class Y1Media(unittest.TestCase):
             self.assertIn(f'mount -t vfat -o rw,nosuid,nodev,noexec,noatime,', calls)
             self.assertIn(f'/dev/mmcblk1p1 {base}/media/internal\n', calls)
             self.assertNotIn('mmcblk0', calls)
+            self.assertNotIn('e2fsck', calls)
             record = json.loads((base / 'run/y2/internal-media.json').read_text())
             self.assertEqual(record, {'schema': 1, 'state': 'Ready', 'reason': None, 'path': f'{base}/media/internal',
                                       'boot_id': BOOT, 'mount_id': 41, 'device_id': '179:1'})
@@ -88,7 +91,7 @@ class Y1Media(unittest.TestCase):
 
     def test_no_card_on_its_controller_leaves_internal_storage_on_y2data(self):
         for controller, filesystem in [('/sys/devices/platform/11120000.mmc/block/mmcblk1', 'vfat'),
-                                       (CARD, 'ext4')]:
+                                       (CARD, 'ntfs'), (CARD, '')]:
             with tempfile.TemporaryDirectory() as tmp:
                 base = fake_root(tmp, controller, filesystem)
                 result = run(base, S03, 'start')
@@ -96,6 +99,58 @@ class Y1Media(unittest.TestCase):
                 self.assertFalse((base / 'calls').exists())
                 record = json.loads((base / 'run/y2/internal-media.json').read_text())
                 self.assertEqual((record['state'], record['reason']), ('Unavailable', 'no_card'))
+
+    def test_exfat_and_ext4_cards_become_internal_storage_too(self):
+        common = 'rw,nosuid,nodev,noexec,noatime,errors=remount-ro'
+        for filesystem, options in [('exfat', common + ',fmask=0077,dmask=0077,iocharset=utf8'), ('ext4', common)]:
+            with self.subTest(filesystem=filesystem), tempfile.TemporaryDirectory() as tmp:
+                base = fake_root(tmp, filesystem=filesystem)
+                self.assertIn('OK', run(base, S03, 'start').stdout)
+                calls = (base / 'calls').read_text()
+                mount = f'mount -t {filesystem} -o {options} /dev/mmcblk1p1 {base}/media/internal\n'
+                self.assertIn(mount, calls)
+                # Only ext4 is checked, once writable and before its mount.
+                self.assertEqual('e2fsck -p /dev/mmcblk1p1\n' + mount in calls, filesystem == 'ext4')
+                self.assertEqual(json.loads((base / 'run/y2/internal-media.json').read_text())['state'], 'Ready')
+                # The stop unmounts it, whatever its format.
+                (base / 'proc/mounts').write_text(f'/dev/mmcblk1p1 {base}/media/internal {filesystem} rw 0 0\n')
+                run(base, S03, 'stop')
+                self.assertIn(f'umount {base}/media/internal\n', (base / 'calls').read_text())
+                self.assertFalse((base / 'run/y2/internal-media.json').exists())
+
+    def test_a_damaged_ext4_card_stays_out(self):
+        for status, mounted in [(1, True), (4, False), (143, False)]:
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
+                base = fake_root(tmp, filesystem='ext4', check=status)
+                run(base, S03, 'start')
+                self.assertEqual('mount -t' in (base / 'calls').read_text(), mounted)
+                record = json.loads((base / 'run/y2/internal-media.json').read_text())
+                self.assertEqual(record['reason'], None if mounted else 'filesystem_check_failed')
+
+    def test_on_ext4_the_music_folder_is_found_in_any_letter_case(self):
+        for existing, expected in [(['Music'], ['music']), (['MUSIC', 'Music'], ['MUSIC', 'Music', 'music']),
+                                   (['Music', 'music'], ['Music', 'music'])]:
+            with self.subTest(existing=existing), tempfile.TemporaryDirectory() as tmp:
+                base = fake_root(tmp, filesystem='ext4')
+                for name in existing:
+                    (base / 'media/internal' / name).mkdir(parents=True)
+                    (base / 'media/internal' / name / 'song.mp3').write_text(name)
+                self.assertIn('OK', run(base, S03, 'start').stdout)
+                self.assertEqual(sorted(p.name for p in (base / 'media/internal').iterdir()), expected)
+                if existing == ['Music']:
+                    self.assertEqual((base / 'media/internal/music/song.mp3').read_text(), 'Music')
+
+    def test_the_kernel_has_every_format_and_the_y2s_exfat_fixes(self):
+        config = (ROOT / 'kernel/config/y1-production.config').read_text().splitlines()
+        for option in ('CONFIG_VFAT_FS=y', 'CONFIG_EXFAT_FS=y', 'CONFIG_EXFAT_DEFAULT_IOCHARSET="utf8"',
+                       'CONFIG_EXT4_FS=y'):
+            self.assertIn(option, config)
+
+        def overlays(name):
+            manifest = json.loads((ROOT / 'kernel' / name / 'manifest.json').read_text())
+            return {o['path']: o['result_sha256'] for o in manifest['overlays'] if o['path'].startswith('fs/exfat/')}
+        self.assertEqual(overlays('patches-y1'), overlays('patches'))
+        self.assertEqual(len(overlays('patches-y1')), 2)
 
     def test_mtp_serves_the_card_only_on_its_ready_mount(self):
         chooser = S45.read_text().split('choose_storage() {')[1].split('\n}\n')[0]

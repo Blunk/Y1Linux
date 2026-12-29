@@ -170,8 +170,8 @@ Reborn starts and music works. Bluetooth and Wi-Fi wait for the radio firmware.
 **Install the radio firmware over USB:**
 
 1. Connect the Y1 to the computer. It appears as a media player (MTP) with one storage, **Internal Storage** (the
-   built-in microSD; **Music** on Y2DATA if the card cannot be mounted). Use its folder **Firmware** (create it on
-   Internal Storage if it is not there; on Music it comes with a `README.txt`).
+   built-in microSD, FAT32, exFAT or ext4; **Music** on Y2DATA if the card cannot be mounted). Use its folder
+   **Firmware** (create it on Internal Storage if it is not there; on Music it comes with a `README.txt`).
 2. Unpack the Y1 3.0.2 `rom.zip` and **copy its `system.img`** (raw ext4, about 650 MB) into `Firmware` on that storage.
    Copy, don't move: the player deletes its copy afterwards.
 3. Within about 10 s the player checks the file, installs the four Y1 files, deletes the copy and starts

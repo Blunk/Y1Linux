@@ -44,7 +44,7 @@ pub fn expected_uuid(player: Player, target: &str) -> Option<&'static str> {
         (_, "/") => Some(ROOT_UUID),
         (Player::Y2, "/data") => Some(DATA_UUID),
         (Player::Y1, "/data") => Some(Y1_DATA_UUID),
-        // The owner's FAT: its volume serial is whatever the card was formatted with.
+        // The owner's card (FAT, exFAT or ext4): its UUID is whatever it was formatted with.
         (Player::Y1, "/media/internal") => None,
         (_, "/media/internal") => Some(Y2MEDIA_UUID),
         _ => None,

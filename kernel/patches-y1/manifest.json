@@ -312,6 +312,18 @@
       "base_sha256": "a671a8347246591a2589e10f6f25ca5d638b30d27430bb3528d484831b44bd42",
       "result_sha256": "7f107de4c8b676a967a0901c79f64b663895f2b4f1c03fa1a3f5307f0b367483",
       "patch": "0053-y1-emmc-disk-size.patch"
+    },
+    {
+      "path": "fs/exfat/dir.c",
+      "base_sha256": "a6fd5c83ebf83b42a89b5ee92daf8b7d25842dfc66ac9694bd78ecfe93961979",
+      "result_sha256": "41be4f88b930b7b366b03ebfcce20a0432535d0ba7e5c00b1373f7a19a909149",
+      "patch": "0054-exfat-dir-readahead-plug.patch"
+    },
+    {
+      "path": "fs/exfat/inode.c",
+      "base_sha256": "31af082c4a2670daf05b0bdbd3207f97fb7a4bae0e30a8a9fe6796a6ac36f2c5",
+      "result_sha256": "f612cf0cc3a73c74e794b8de1b91839176fc4097b6fa1e159b8fef9a50af709c",
+      "patch": "0055-exfat-zero-partial-block-highmem.patch"
     }
   ],
   "added": [

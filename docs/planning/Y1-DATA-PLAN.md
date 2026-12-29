@@ -154,6 +154,8 @@ read-only loop: `LABEL="Y2DATA" UUID="79314c69-…0102" TYPE="ext4"`, `e2fsck -n
 
 ## 10. B4 — the built-in card as Internal Storage — 2026-11-14
 
+> The card may also be exFAT or ext4 since 2026-12-29: §11.
+
 Owner's request: the card is inside the case and cannot be changed by the owner, so it must not show as an SD card
 but as Internal Storage, as the Y2's Y2Media partition does.
 
@@ -178,3 +180,20 @@ but as Internal Storage, as the Y2's Y2Media partition does.
   choice); the Y1 volume test covers the card. To run on the player: the kernel log's `y1-media: … mounted at
   /media/internal as Internal Storage`, MTP's "Internal Storage", Settings → Storage with the card's size, a copied
   song scanned and played after a reboot.
+
+## 11. exFAT and ext4 on the built-in card — 2026-12-29
+
+Owner's request: the built-in card is an ordinary microSD, so it may have the formats of the Y2's SD card.
+
+- **Kernel**: `EXFAT_FS` with the `utf8` default, and the Y2's two exFAT overlays (its 0068 and 0072, here
+  0054/0055): merged directory readahead, and the partial-block fix for high memory. The Y1 has no `HIGHMEM`, so it
+  could not hit that oops; the driver is simply the same on both players.
+- **`S03y1-media`** takes FAT, exFAT or ext4 (`blkid -p`), on the first MBR partition or the whole card. Common
+  options `rw,nosuid,nodev,noexec,noatime,errors=remount-ro`; the FAT options are as before, exFAT gets the same masks.
+- **ext4 is checked** before its mount like Y2DATA (`e2fsck -p`, at most 60 s, the Y2's limit). If that fails the card
+  stays out (`filesystem_check_failed`) and Internal Storage is `/data/music`. FAT and exFAT stay unchecked (§10).
+- **Letter case**: ext4 tells `Music` from `music`. Without a `music` folder, a single `Music` in any letter case is
+  renamed; with several, none is touched and `music` is created.
+- **Not as on the Y2's SD card**: no check of FAT/exFAT, no read-only protection between writes, no Repair and no
+  formatting on the player; no GPT cards (`EFI_PARTITION` is off).
+- **Tests**: `tests/test_y1_media.py`. Not yet run on a player.
