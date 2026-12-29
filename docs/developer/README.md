@@ -85,16 +85,18 @@ not replace device testing for display, audio, power or radio behavior.
 | Reborn UI, playback and direct device access | Internal implementation, not a stable extension ABI. |
 | Runtime and persistent records | Consult the contract; do not write internal records directly or assume filesystem paths grant access. |
 
-Native execution does not sandbox third-party code. Do not run untrusted
-binaries: installed programs run as root.
+An installed app runs isolated, with the permissions its manifest names ([who a program runs
+as](PROGRAMS.md#who-a-program-runs-as)). A program with `full_access`, a start screen, or a binary you start from a shell
+runs as root: do not run one you don't trust.
 
 ## The SDK
 
-[`sdk/`](../../sdk) is the SDK for programs of your own: screen, buttons, text and sleep in C, with two examples.
+[`sdk/`](../../sdk) is the SDK for programs of your own in C and C++: screen, buttons, ready-made pages, sound, internet and files, a
+simulator and the tool `y2app`, with examples.
 [PROGRAMS.md](PROGRAMS.md) says how they are packed, installed and ended, and how they share the player with Reborn
 (one program is in front at a time). For everything else use the CLI above. Its commands can still change between
-releases; the program interface has a number (`api` in the manifest) and refuses what it doesn't know. No WASM runtime,
-plugin manager or community store is planned.
+releases; the program interface has a number (`api` in the manifest) and refuses what it doesn't know. No WASM runtime
+and no plugins inside Reborn are planned. Apps reach players through [the app store](https://schulzcode.github.io/Y2Reborn/apps/).
 
 Before changing the SDK, check the current command parser, operation handlers,
 socket permissions, record schemas, Reborn callers and golden tests together.

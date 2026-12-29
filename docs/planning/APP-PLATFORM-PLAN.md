@@ -51,8 +51,10 @@ text in the SDK.
 
 ## State (2026-12-29)
 
-Phases 1 to 4 are written and tested on a computer (Reborn `docs/APP-STORE.md` has the store). Nothing of it has run on a
-player or on GitHub yet, and no image was built: phase 5 is open.
+All five phases are done and released with Beta 9.3.80, together with the app drawer and the picture that stays between two
+programs. The store opened empty (owner's word: the players start with Reborn alone); the three apps it was tried with stay
+in `sdk/` as examples. What was checked on a player, and what was not, is in the
+[Beta 9.3.80 report](../validation/Y2-LINUX-1.0-BETA-9.3.80.md). The form's way through GitHub has not had a real submission.
 
 ## Before a release
 

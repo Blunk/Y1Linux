@@ -12,7 +12,7 @@ the sound to itself.
 **Want to make an app? [Make an app](APP-GUIDE.md) is the guide.** This page is the contract underneath, for other
 languages, for homes, and for the curious. The owner's side: [Apps](../APPS.md).
 
-Interface 1 is in Beta 9.3.76 and later. Interface 2 (permissions, isolation) is in the source after Beta 9.3.79.
+Interface 1 is in Beta 9.3.76 and later. Interface 2 (permissions, isolation) is in Beta 9.3.80 and later.
 
 ## Install it
 

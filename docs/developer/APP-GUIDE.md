@@ -1,7 +1,7 @@
 # Make an app
 
 <!-- knowledge-base-scope: source-contract -->
-> **Source-contract scope.** Program interface 2, in the source after Beta 9.3.79 and in no release yet. The tool:
+> **Source-contract scope.** Program interface 2, in Beta 9.3.80 and later. The tool:
 > [`sdk/y2app`](../../sdk/y2app). The library: [`sdk/c`](../../sdk/c). What happens underneath:
 > [Programs on Y2Linux](PROGRAMS.md).
 
@@ -135,7 +135,7 @@ its corners. Without one the app shows the first letter of its name.
 y2app install my-app --to /media/you/SDCARD
 ```
 
-Then on the player: **Home > Apps > My App > Install**, and **Open**. `y2app pack` makes a zip to give to others
+Then on the player: **Home > Apps > My App > Install** (or hold Back on Home, then **All Apps**), and **Open**. `y2app pack` makes a zip to give to others
 instead; its `Apps` folder goes onto Internal Storage or the SD card.
 
 If it ends by itself, the last lines it wrote to `stderr` are on the player in
@@ -171,9 +171,9 @@ Steps: `select`, `back`, `play`, `next`, `previous`, `wheel N` (minus: back), `w
 
 ## 10. Into the store
 
-Put the source into a public Git repository and fill in
-[Submit an app](https://github.com/SchulzCode/Y2Reborn/issues/new?template=11-app.yml). It is built from that source,
-never from a program you send. What it has to keep to, and what happens then:
+Put the source into a public Git repository and fill in the
+[form](https://github.com/SchulzCode/Y2Reborn/issues/new?template=11-app.yml). [Submit an app](https://schulzcode.github.io/Y2Reborn/apps/submit.html) explains
+each field and has a list to go through before. Your app is built from that source, never from a program you send. What it has to keep to, and what happens then:
 [The app store](https://github.com/SchulzCode/Y2Reborn/blob/main/docs/APP-STORE.md).
 
 Before you submit, `y2app check` finds most of what the store would send back.
