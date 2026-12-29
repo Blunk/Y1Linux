@@ -31,6 +31,7 @@ This report is written for people who use the player. A short technical appendix
     brought the drawer.
   - With a store on a test server: the list, an app's page, download and install.
   - The player slept deeply and woke by its clock with the new kernel.
+- With the release build itself (343), on the same player: installed over the air and healthy after the restart.
 - **Not tested:** how an app sounds with headphones or the speaker, vibration, falling asleep while an app is open, a real
   submission through GitHub, and the drawer in skins other than Reborn's own on a player (they were looked at as pictures
   on a computer).
@@ -57,3 +58,4 @@ times, then Diagnostics) goes back to the version you had.
 - `y2-curtain` keeps the display between two programs; `Y2_SESSION_APPS` tells the home to open its apps.
 - Store: `catalog.signed`, Ed25519, keys of its own; apps are built from reviewed source on the maintainer's computer
   ([APP-STORE.md](https://github.com/SchulzCode/Y2Reborn/blob/main/docs/APP-STORE.md)).
+- Images built from Linux `81a3712d`, Reborn `1a6515a0`.
