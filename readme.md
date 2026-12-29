@@ -9,7 +9,7 @@ Last.fm and twenty-two skins. Once it's installed, the player updates itself ove
   <img src="docs/images/reborn-hero.png" alt="Reborn on the Y2: the Home screen, Now Playing with its progress wave, and Cover Flow" width="100%">
 </p>
 
-> **Current version: Y2Linux 1.0 Beta 9.3.80** (29 December 2026), a public beta. New: **apps**. Hold Back for all of them, **Get Apps** is a store on the player (new and still empty), each app is locked in, and [you can make one yourself](https://schulzcode.github.io/Y2Reborn/apps/submit.html).
+> **Current version: Y2Linux 1.0 Beta 9.3.81** (29 December 2026), a public beta. It fixes choosing another start screen again. New since Beta 9.3.80: **apps**. Hold Back for all of them, **Get Apps** is a store on the player (new and still empty), each app is locked in, and [you can make one yourself](https://schulzcode.github.io/Y2Reborn/apps/submit.html).
 > **[Download it from the releases page](https://github.com/SchulzCode/Y2Linux/releases/latest)** and follow the
 > [install guide](docs/INSTALL.md). It runs every day on the developer's Y2 and on many others, but it is still a
 > beta: read [Known issues](#known-issues) first.
@@ -145,16 +145,16 @@ calibration and factory partitions untouched. A Y2 with a different board, stora
 
 ## For developers
 
-| | 1.0 Beta 9.3.80 (Baseline 343) |
+| | 1.0 Beta 9.3.81 (Baseline 344) |
 | --- | --- |
-| Git tag (both repositories) | `baseline-343` (previous: `baseline-337`); the GitHub release carries the first-install images, the signed over-the-air update and the GPL sources |
-| Release / kernel | `1.0.0-beta.9.3.80` / `6.18.56-y2linux-1.0.0-beta.9.3.80` (Linux 6.18 long-term line) |
-| Root filesystem | `2026.08-platform-v1.366` (Buildroot 2026.08) |
+| Git tag (both repositories) | `baseline-344` (previous: `baseline-343`); the GitHub release carries the first-install images, the signed over-the-air update and the GPL sources |
+| Release / kernel | `1.0.0-beta.9.3.81` / `6.18.56-y2linux-1.0.0-beta.9.3.81` (Linux 6.18 long-term line) |
+| Root filesystem | `2026.08-platform-v1.367` (Buildroot 2026.08) |
 | Platform | `y2-platform` (Rust 1.99): the battery, sleep, Wi-Fi, Bluetooth, storage, update, USB and report services; no Python on the player |
-| Player | Y2Reborn 1.0.0-beta.9.3.80 (Rust 1.99, OpenGL ES on the Mali-400 GPU through DRM + Lima, FFmpeg, SQLite) |
+| Player | Y2Reborn 1.0.0-beta.9.3.81 (Rust 1.99, OpenGL ES on the Mali-400 GPU through DRM + Lima, FFmpeg, SQLite) |
 | Bluetooth codecs | SBC, AAC (fdk-aac-free) and LDAC |
 | Main components | GCC 15.3 / glibc 2.44, Mesa 26.2.4, FFmpeg 9.0.2, BlueZ 5.87, OpenSSL 4.0.3 |
-| Images built from | Y2Linux `81a3712d`, Y2Reborn `1a6515a0` ([Beta 9.3.80 report](docs/validation/Y2-LINUX-1.0-BETA-9.3.80.md); every earlier release report is listed in the [documentation catalog](docs/DOCUMENTATION_CATALOG.md)) |
+| Images built from | Y2Linux `5398c12a`, Y2Reborn `f75a24ee` ([Beta 9.3.81 report](docs/validation/Y2-LINUX-1.0-BETA-9.3.81.md); every earlier release report is listed in the [documentation catalog](docs/DOCUMENTATION_CATALOG.md)) |
 
 - **[Make an app for Y2Linux](docs/developer/APP-GUIDE.md)** and
   [submit it to the app store](https://schulzcode.github.io/Y2Reborn/apps/submit.html). It needs no change here and no
