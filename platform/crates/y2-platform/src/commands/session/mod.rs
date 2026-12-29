@@ -72,7 +72,7 @@ fn app(root: &Root, action: &str, id: Option<String>, from: Option<String>) -> O
 /// `app home`: keep the choice, then change to it now (without a session, at the next start).
 fn choose(root: &Root, id: &str) -> Result<(), Reason> {
     install::choose_home(root, id)?;
-    match client::ask(root, "home", None) {
+    match client::ask(root, "home", Some(id)) {
         Err(reason) if reason == client::NO_SESSION => Ok(()),
         answer => answer,
     }

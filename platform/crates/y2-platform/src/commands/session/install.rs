@@ -222,10 +222,16 @@ pub fn remove(root: &Root, id: &str) -> Result<(), Reason> {
     clear(&gone)?;
     fs::rename(root.path(&place), &gone).map_err(failed("remove_failed"))?;
     clear(&root.path(&format!("{LOGS}/{id}")))?;
+    forget_failure(root, id)?;
+    clear(&gone)
+}
+
+/// How `id` failed is no news once it is removed or chosen again.
+fn forget_failure(root: &Root, id: &str) -> Result<(), Reason> {
     if catalog::last_failure(root).is_some_and(|last| last.id == id) {
         clear(&root.path(LAST_FAILURE))?;
     }
-    clear(&gone)
+    Ok(())
 }
 
 /// Keep `id` as the home (the default home: no choice at all).
@@ -243,5 +249,6 @@ pub fn choose_home(root: &Root, id: &str) -> Result<(), Reason> {
         schema: 1,
         id: Some(id.to_owned()),
     };
-    atomic_json(&root.path(HOME), &choice, true).map_err(|e| e.message())
+    atomic_json(&root.path(HOME), &choice, true).map_err(|e| e.message())?;
+    forget_failure(root, id)
 }

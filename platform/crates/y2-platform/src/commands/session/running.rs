@@ -379,7 +379,10 @@ impl<'s> Running<'s> {
                 self.session.server.answer(client, answer);
                 return app.then_some(End::Home);
             }
-            Request::Home => {
+            Request::Home(chosen) => {
+                if let Some(id) = chosen {
+                    self.session.chosen(&id);
+                }
                 self.session.server.answer(client, Ok(()));
                 let wanted = self.session.home().map(|e| e.id().to_owned());
                 return (wanted.as_deref() != Some(self.entry.id())).then_some(End::Home);

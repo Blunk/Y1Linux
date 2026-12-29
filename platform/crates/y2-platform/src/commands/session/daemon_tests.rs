@@ -710,3 +710,40 @@ fn holding_back_in_an_app_starts_the_home_with_its_apps_open() {
     player.wait("the home with its apps", |p| p.count("apps=tool") == 1);
     player.stop().unwrap();
 }
+
+#[test]
+fn a_home_that_was_given_up_starts_again_once_the_owner_chooses_it_again() {
+    let (mut player, stop) = Player::new();
+    player.image_home(&waiting(&player));
+    // Y2Linux #207: given up, still there, and choosing it did nothing until the next start.
+    let good = player.fixture.path("/data/good");
+    let body = format!(
+        "log.write('shell\\n'); log.flush(); time.sleep(60) if os.path.exists({good:?}) else sys.exit(3)"
+    );
+    player.install("shell", "home", &body);
+    let root = player.fixture.root.clone();
+    install::choose_home(&root, "shell").unwrap();
+    player.start(stop);
+    player.wait("the default home", |p| p.count("player") == 1);
+    assert_eq!(player.count("shell"), 3);
+    let list = catalog::list(&root);
+    assert!(list
+        .programs
+        .iter()
+        .any(|p| p.id == "shell" && p.from.is_none()));
+    assert!(list.last_failure.is_some());
+    // Another home than the chosen one changes nothing; the chosen one gets all its starts again.
+    player.ask("home", Some("other")).unwrap();
+    assert_eq!(player.front().as_deref(), Some("player"));
+    install::choose_home(&root, "shell").unwrap();
+    assert!(catalog::last_failure(&root).is_none());
+    player.ask("home", Some("shell")).unwrap();
+    player.wait("the default home again", |p| p.count("player") == 2);
+    assert_eq!(player.count("shell"), 6);
+    fs::write(&good, "").unwrap();
+    player.ask("home", Some("shell")).unwrap();
+    player.wait("the chosen home", |p| {
+        p.count("shell") == 7 && p.front().as_deref() == Some("shell")
+    });
+    player.stop().unwrap();
+}

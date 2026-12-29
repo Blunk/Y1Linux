@@ -208,6 +208,16 @@ impl Session {
         home.cloned()
     }
 
+    /// The owner chose a home by hand: it gets its starts again, also after it was given up or Back
+    /// was held at the start.
+    pub(super) fn chosen(&mut self, id: &str) {
+        if catalog::chosen_home(&self.root, &catalog::runnable(&self.root))
+            .is_some_and(|home| home.id() == id)
+        {
+            self.default_only = false;
+        }
+    }
+
     fn is_default(&self, entry: &Entry) -> bool {
         let entries = catalog::runnable(&self.root);
         catalog::default_home(&entries).is_some_and(|d| d.id() == entry.id())
@@ -310,7 +320,6 @@ impl Session {
             let (end, seconds) = self.once(&home)?;
             let end = match end {
                 End::Open(app) => {
-                    attempts = 0;
                     let mut end = self.app(&app)?;
                     while let End::Open(next) = end {
                         end = self.app(&next)?;
@@ -342,7 +351,8 @@ impl Session {
             match end {
                 End::Stopped => return Ok(()),
                 End::PowerOff => return self.power_off(),
-                _ => {}
+                // Another home may follow, with all its starts.
+                _ => attempts = 0,
             }
             if self.shutting_down() {
                 return Ok(());

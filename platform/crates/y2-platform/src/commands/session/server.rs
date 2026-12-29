@@ -52,7 +52,8 @@ pub enum Request {
     KeepAwake(bool),
     Open(String),
     Close,
-    Home,
+    /// To the home; with an id, the one the owner chose just now.
+    Home(Option<String>),
     /// A file or folder of a storage, to read.
     File(String),
     /// The output on, at the app's volume.
@@ -113,7 +114,8 @@ impl Request {
             ("keep_awake", _) => Request::KeepAwake(line.on),
             ("open", Value::String(id)) => Request::Open(id),
             ("close", _) => Request::Close,
-            ("home", _) => Request::Home,
+            ("home", Value::String(id)) => Request::Home(Some(id)),
+            ("home", _) => Request::Home(None),
             ("file", _) => Request::File(line.path),
             ("sound", _) => Request::Sound,
             ("sound_off", _) => Request::SoundOff,
@@ -139,7 +141,7 @@ impl Request {
             | Request::Volume(_)
             | Request::Close => true,
             Request::Open(_)
-            | Request::Home
+            | Request::Home(_)
             | Request::Status(_)
             | Request::SleepPrepare(_)
             | Request::SleepRestore { .. }

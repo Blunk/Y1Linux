@@ -189,7 +189,7 @@ pub struct LastFailure {
     /// `exited`, `signalled`, `not_started`, `no_first_frame`.
     pub reason: String,
     pub status: Option<i32>,
-    /// The default home runs instead of it until the next start.
+    /// The default home runs instead of it, until the owner chooses it again or the next start.
     pub home_replaced: bool,
 }
 

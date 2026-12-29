@@ -55,7 +55,9 @@ To get Reborn back:
 - choose Reborn in that program, if it offers it, or
 - hold **Back** while the player starts; then **Home > Apps > Always Start Reborn** makes it stay.
 
-If such a program crashes three times in a row or shows nothing for 30 seconds, Reborn starts by itself.
+If such a program crashes three times in a row or doesn't report within 30 seconds that it is ready, Reborn starts by
+itself, and **Home > Apps** says why. To try again, choose the program and **Start with the Player**. (Up to Beta 9.3.80
+that needs a restart of the player.)
 
 ## If something doesn't work
 

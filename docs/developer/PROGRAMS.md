@@ -90,7 +90,7 @@ JSON lines over a Unix stream socket. The SDK does all of this.
 
 | Direction | Line | Meaning |
 |---|---|---|
-| program | `{"op":"ready"}` | The first picture is on the screen. A home must say it within 30 seconds. |
+| program | `{"op":"ready"}` | The first picture is on the screen. **A home must say it within 30 seconds**, or Reborn takes over. |
 | player | `{"event":"screen_off"}` | Release the display (`DRM_IOCTL_MODE_SETCRTC` with no buffer) and stop drawing. |
 | program | `{"op":"screen_is_off"}` | It has. |
 | player | `{"event":"screen_on"}` | Show the picture again. |
@@ -133,7 +133,8 @@ The display, the buttons and the sound card are found the usual Linux way (DRM, 
 ## When a program fails
 
 An app that ends returns to the home. A home that ends three times within a minute each, or shows nothing for 30
-seconds, is replaced by Reborn until the next start. Holding Back while the player starts also starts Reborn, and an
+seconds, is replaced by Reborn until the owner chooses it again (since Beta 9.3.81) or the next start. The 30 seconds
+end with `{"op":"ready"}`, not with a picture: a home that draws but never says it is replaced too. Holding Back while the player starts also starts Reborn, and an
 update always confirms itself with Reborn first. No program can lock its owner out of the player.
 
 ## An image without Reborn
