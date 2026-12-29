@@ -37,7 +37,10 @@ An app is one folder with a file named `manifest.json` in it.
 ## Use it
 
 - **Open:** Home > Apps, choose it, **Open**. **Music stops while an app is open**, because one program runs at a time.
-- **Leave:** hold **Back** for a second and a half. Reborn comes back with your queue and your place in the song.
+- **All apps at once:** hold **Back** on Reborn's Home. The wheel goes through the apps, **Select** opens one, holding
+  **Select** shows what it may do and removes it, **Back** returns to Home.
+- **Leave:** hold **Back** for about a second. Reborn comes back with the same page of apps, and with your queue and
+  your place in the song.
 - **Update:** copy the new folder over the old one in **Apps**, then choose **Update**. What the app saved stays.
 - **Remove:** Home > Apps, choose it, **Remove**. What it saved is removed too.
 

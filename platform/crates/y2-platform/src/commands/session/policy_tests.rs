@@ -18,8 +18,8 @@ fn power_darkens_lights_and_turns_off() {
 #[test]
 fn back_leaves_an_app_only_when_held_and_never_a_home() {
     let mut app = Policy::new(true, 0.0);
-    assert_eq!(press(&mut app, Key::Back, 1.0, 2.0), []);
-    assert_eq!(press(&mut app, Key::Back, 3.0, 4.5), [Act::Leave]);
+    assert_eq!(press(&mut app, Key::Back, 1.0, 1.5), []);
+    assert_eq!(press(&mut app, Key::Back, 3.0, 3.9), [Act::Leave]);
     let mut home = Policy::new(false, 0.0);
     assert_eq!(press(&mut home, Key::Back, 1.0, 9.0), []);
 }

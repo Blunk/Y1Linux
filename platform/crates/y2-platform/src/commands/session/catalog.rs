@@ -105,6 +105,7 @@ impl Entry {
                 Place::Image => Vec::new(),
                 _ => self.manifest.granted(),
             },
+            icon: None,
             store_revision: None,
         }
     }
@@ -279,11 +280,21 @@ pub fn chosen_home<'e>(root: &Root, entries: &'e [Entry]) -> Option<&'e Entry> {
         .or_else(|| default_home(entries))
 }
 
+/// The bytes of an icon.
+const ICON_LIMIT: u64 = 256 * 1024;
+
 /// The store's revision in the receipt beside an installed manifest.
 fn store_revision(root: &Root, entry: &Entry) -> Option<u32> {
     let receipt = root.json(&entry.below("app/store.json"))?;
     let receipt: StoreReceipt = serde_json::from_value(receipt).ok()?;
     (receipt.id == entry.id() && receipt.revision > 0).then_some(receipt.revision)
+}
+
+/// Its picture, a file of its own (the home opens it as root).
+fn icon(root: &Root, entry: &Entry) -> Option<String> {
+    let name = entry.below("app/icon.png");
+    let file = std::fs::symlink_metadata(root.path(&name)).ok()?;
+    (file.is_file() && file.len() <= ICON_LIMIT).then_some(name)
 }
 
 /// `y2-platform app list`.
@@ -292,6 +303,7 @@ pub fn list(root: &Root) -> Programs {
     let mut programs: Vec<Program> = entries
         .iter()
         .map(|entry| Program {
+            icon: icon(root, entry).filter(|_| !entry.is_image()),
             store_revision: store_revision(root, entry).filter(|_| !entry.is_image()),
             ..entry.shown(None, None)
         })

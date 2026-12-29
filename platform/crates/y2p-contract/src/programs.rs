@@ -164,6 +164,9 @@ pub struct Program {
     pub installed: Option<String>,
     #[serde(default)]
     pub permissions: Vec<Permission>,
+    /// Its picture (`icon.png` in its folder), when it has one.
+    #[serde(default)]
+    pub icon: Option<String>,
     /// The store's revision of an installed one; none for one copied by hand.
     #[serde(default)]
     pub store_revision: Option<u32>,

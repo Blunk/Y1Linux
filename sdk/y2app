@@ -42,6 +42,7 @@ COMPILERS = ("arm-linux-gnueabihf-gcc", "arm-none-linux-gnueabihf-gcc", "armv7l-
 LIBRARIES = {"libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "libresolv.so.2", "libgcc_s.so.1",
              "ld-linux-armhf.so.3", "libasound.so.2", "libcurl.so.4", "libz.so.1"}
 GLIBC = (2, 44)
+ICON_MAX = 256 * 1024
 FILES_MAX, BYTES_MAX = 500, 24 << 20
 SCRIPT = "wait 700; shot 1-start; wheel 2; wait 300; shot 2-wheel; select; wait 700; shot 3-select; end"
 
@@ -167,9 +168,18 @@ def files_of(folder: Path) -> dict[str, bytes]:
     return found
 
 
+def icon_problems(data: bytes) -> list[str]:
+    """icon.png: a square picture the player opens as it is."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR" or len(data) < 24:
+        return ["icon.png is not a PNG picture"]
+    width, height = struct.unpack_from(">II", data, 16)
+    said = [] if width == height and 80 <= width <= 512 else ["icon.png has to be square, 80 to 512 pixels wide"]
+    return said + (["icon.png is larger than 256 KB"] if len(data) > ICON_MAX else [])
+
+
 def check_built(folder: Path) -> tuple[dict, dict[str, bytes]]:
     manifest, files = read_manifest(folder), files_of(folder)
-    said = []
+    said = icon_problems(files["icon.png"]) if "icon.png" in files else []
     for name in files:
         if len(name) > 120 or name.count("/") > 4 or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9 ._-]*(/[A-Za-z0-9_][A-Za-z0-9 ._-]*)*", name) \
                 or any(part.endswith((" ", ".")) for part in name.split("/")):
@@ -235,7 +245,7 @@ def build(app: Path) -> Path:
     shutil.copyfile(app / "manifest.json", out / "manifest.json")
     if (app / "assets").is_dir():
         shutil.copytree(app / "assets", out / "assets", symlinks=True)
-    for path in app.glob("LICENSE*"):
+    for path in (*app.glob("icon.png"), *app.glob("LICENSE*")):
         shutil.copyfile(path, out / path.name)
     check_built(out)
     return out

@@ -299,6 +299,11 @@ fail:;
 void y2_close(y2_program *p) {
     player *y = (player *)p;
     if (!p) return;
+    if (y->set && y->p.lit && !y2i_ended && y->session >= 0) {
+        /* Leaving by itself: the player keeps this picture on until Reborn has drawn, then says so. */
+        say(y, "{\"op\":\"close\"}\n");
+        for (int i = 0; i < 20 && !y2i_ended; i++) poll(NULL, 0, 50);
+    }
     if (y->set) set_screen(y, 0);
     for (int i = 0; i < 2; i++) {
         buffer *b = &y->buffers[i];

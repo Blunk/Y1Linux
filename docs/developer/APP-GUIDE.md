@@ -126,6 +126,9 @@ try again. Never put a secret key in an app; everyone can read it there.
 Keep `id` for good: it is the app's folder and its saved files. `version` is any short text. Pictures and other data go
 into a folder `assets`; the app finds them there (`fopen("assets/…")`). A `LICENSE` file travels along too.
 
+Put a picture named `icon.png` beside it: square, 80 to 512 pixels wide (160 is best), at most 256 KB. The player rounds
+its corners. Without one the app shows the first letter of its name.
+
 ## 7. On a player
 
 ```sh

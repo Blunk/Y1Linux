@@ -5,7 +5,7 @@
 /// The screen goes dark after this long without a button or the wheel.
 const IDLE: f64 = 60.0;
 const HOLD_POWER: f64 = 3.0;
-const HOLD_BACK: f64 = 1.5;
+const HOLD_BACK: f64 = 0.8;
 /// From a dark screen (or a program that no longer needs the player awake) to asking for sleep.
 const SETTLE: f64 = 3.0;
 /// Between two sleep requests while the player stays dark (the platform refused, or woke briefly).
@@ -27,7 +27,7 @@ pub enum Act {
     ScreenOn,
     Sleep,
     PowerOff,
-    /// Back to the home.
+    /// To the home, with its apps open.
     Leave,
 }
 

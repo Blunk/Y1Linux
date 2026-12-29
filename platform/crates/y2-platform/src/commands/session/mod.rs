@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 pub mod catalog;
 pub mod client;
+mod curtain;
 pub mod daemon;
 mod failed;
 mod front;

@@ -11,12 +11,15 @@ Y2_SESSION_REDISTRIBUTE = NO
 define Y2_SESSION_BUILD_CMDS
 	$(TARGET_CC) $(TARGET_CFLAGS) -Os -Wall -Wextra -Werror -I$(STAGING_DIR)/usr/include/libdrm \
 		$(@D)/reborn-splash.c $(TARGET_LDFLAGS) -Wl,-z,relro,-z,now -ldrm -o $(@D)/reborn-splash
+	$(TARGET_CC) $(TARGET_CFLAGS) -std=gnu11 -Os -Wall -Wextra -Werror -I$(STAGING_DIR)/usr/include/libdrm \
+		$(@D)/y2-curtain.c $(TARGET_LDFLAGS) -Wl,-z,relro,-z,now -ldrm -o $(@D)/y2-curtain
 	$(TARGET_CC) $(TARGET_CFLAGS) -std=gnu11 -Os -Wall -Wextra -Werror $(Y2_SESSION_PKGDIR)/y2-app-run.c \
 		$(TARGET_LDFLAGS) -Wl,-z,relro,-z,now -o $(@D)/y2-app-run
 endef
 
 define Y2_SESSION_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/reborn-splash $(TARGET_DIR)/usr/libexec/reborn-splash
+	$(INSTALL) -D -m 0755 $(@D)/y2-curtain $(TARGET_DIR)/usr/libexec/y2/y2-curtain
 	$(INSTALL) -D -m 0755 $(@D)/y2-app-run $(TARGET_DIR)/usr/libexec/y2/y2-app-run
 	$(INSTALL) -D -m 0755 $(Y2_SESSION_PKGDIR)/y2-boot-services $(TARGET_DIR)/usr/libexec/y2-boot-services
 	$(INSTALL) -D -m 0644 $(Y2_SESSION_PKGDIR)/syslogd.conf $(TARGET_DIR)/etc/default/syslogd

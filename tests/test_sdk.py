@@ -90,6 +90,13 @@ class ProgramTest(unittest.TestCase):
             said = y2app.elf_problems(data)
             self.assertTrue(any(word in text for text in said), (word, said))
 
+    def test_an_icon_is_a_small_square_picture(self):
+        def picture(width, height, more=0):
+            return b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", width, height) + bytes(more)
+        self.assertEqual(y2app.icon_problems(picture(160, 160)), [])
+        for wrong in (b"GIF89a", picture(160, 100), picture(48, 48), picture(1024, 1024), picture(160, 160, 256 << 10)):
+            self.assertTrue(y2app.icon_problems(wrong))
+
     def test_links_and_strange_names_refuse_an_app(self):
         with tempfile.TemporaryDirectory() as work:
             app = Path(work)

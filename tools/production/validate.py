@@ -355,8 +355,8 @@ def validate_rootfs(out,build,m):
                 content=read(name)
                 require(content[:6]==b'\x7fELF\x01\x01' and struct.unpack_from('<H',content,18)[0]==40,'platform ARM binary '+name)
                 require(run('debugfs','-R','cat /'+name,str(out/'Y2ROOT.img'))==content,'platform ext4/tar agreement '+name)
-            # What locks an app in: without it no app opens, so an image must not lack it.
-            for name in ('usr/libexec/y2/y2-app-run',):
+            # What locks an app in (without it no app opens), and the picture between two programs.
+            for name in ('usr/libexec/y2/y2-app-run','usr/libexec/y2/y2-curtain'):
                 content=read(name)
                 require(content[:6]==b'\x7fELF\x01\x01' and struct.unpack_from('<H',content,18)[0]==40,'app isolation ARM binary '+name)
                 require(members[name].mode & 0o7777 == 0o755,'app isolation helper mode')

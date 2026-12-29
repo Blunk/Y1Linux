@@ -617,3 +617,57 @@ fn a_player_that_cannot_isolate_opens_no_app() {
     assert_eq!(player.front().as_deref(), Some("player"));
     player.stop().unwrap();
 }
+
+/// A curtain that tells its look, frees the display when the program is gone and ends once the next
+/// one has drawn (here: when the session lets go of it, or after a while).
+fn with_curtain(player: &Player) {
+    let log = player.log_path();
+    player.script(
+        "/usr/libexec/y2/y2-curtain",
+        &format!(
+            "echo \"curtain $2\" >> {log}\necho 1\nwhile kill -0 $1 2>/dev/null && \
+             ! grep -q '^State:.Z' /proc/$1/status; do sleep 0.01; done\necho 2\n\
+             echo curtain-free >> {log}\nsleep 0.05"
+        ),
+    );
+}
+
+#[test]
+fn the_last_picture_stays_on_between_two_programs() {
+    let mut player = with_app(json!([]), "time.sleep(60)");
+    with_curtain(&player);
+    player.ask("open", Some("tool")).unwrap();
+    player.wait("the app", |p| p.front().as_deref() == Some("tool"));
+    let light = "/sys/class/backlight/y2-backlight/bl_power";
+    let lit = |p: &Player| fs::read_to_string(p.fixture.path(light)).unwrap() == "0\n";
+    assert!(lit(&player), "never dark in between");
+    std::thread::sleep(Duration::from_millis(300));
+    player.ask("close", None).unwrap();
+    player.wait("the home again", |p| p.front().as_deref() == Some("player"));
+    assert!(lit(&player));
+    let log = fs::read_to_string(player.log_path()).unwrap();
+    let curtain: Vec<&str> = log.lines().filter(|l| l.starts_with("curtain")).collect();
+    assert_eq!(
+        curtain,
+        [
+            "curtain open",
+            "curtain-free",
+            "curtain back",
+            "curtain-free"
+        ]
+    );
+    player.stop().unwrap();
+}
+
+#[test]
+fn without_a_picture_to_keep_the_switch_is_dark() {
+    let mut player = with_app(json!([]), "time.sleep(60)");
+    player.script("/usr/libexec/y2/y2-curtain", "exit 1");
+    player.ask("open", Some("tool")).unwrap();
+    player.wait("the app", |p| p.front().as_deref() == Some("tool"));
+    let light = player
+        .fixture
+        .path("/sys/class/backlight/y2-backlight/bl_power");
+    assert_eq!(fs::read_to_string(light).unwrap(), "4\n");
+    player.stop().unwrap();
+}

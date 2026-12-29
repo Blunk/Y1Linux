@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::{
     catalog::{self, Entry},
+    curtain::{Curtain, Look},
     daemon::Session,
     front,
     input::Buttons,
@@ -55,6 +56,8 @@ pub enum End {
     Open(Box<Entry>),
     /// Back to the home (whichever is chosen now).
     Home,
+    /// The owner held Back: the home, which shows its apps.
+    Apps,
     /// The owner held Power.
     PowerOff,
 }
@@ -124,7 +127,11 @@ fn command_of(root: &Root, entry: &Entry, identity: Option<&Identity>) -> Comman
     program
 }
 
-fn spawn(root: &Root, entry: &Entry) -> Result<(Child, Option<Identity>), Failure> {
+fn spawn(
+    root: &Root,
+    entry: &Entry,
+    left: Option<String>,
+) -> Result<(Child, Option<Identity>), Failure> {
     let logs = entry.logs();
     let mut directories = entry.manifest.directories.clone();
     directories.push(logs.clone());
@@ -158,6 +165,9 @@ fn spawn(root: &Root, entry: &Entry) -> Result<(Child, Option<Identity>), Failur
         let data = root.path(&entry.data());
         child.env("Y2_PROGRAM_DATA", &data).env("HOME", &data);
     }
+    if let Some(app) = left {
+        child.env("Y2_SESSION_APPS", app);
+    }
     command::new_session(&mut child);
     Ok((child.spawn()?, identity))
 }
@@ -167,7 +177,8 @@ impl<'s> Running<'s> {
         if !entry.manifest.splash_handoff {
             front::end_boot_screen(&session.root);
         }
-        let (mut child, runs_as) = spawn(&session.root, entry)?;
+        let left = session.left.take().filter(|_| entry.is_home());
+        let (mut child, runs_as) = spawn(&session.root, entry, left)?;
         let watched = (|| {
             let pid = child.id();
             let identity = session.identity_of(pid.into())?;
@@ -328,7 +339,7 @@ impl<'s> Running<'s> {
                 std::thread::spawn(move || drop(command::run(&root, &argv, 20.0)));
             }
             Act::PowerOff => return Some(End::PowerOff),
-            Act::Leave => return Some(End::Home),
+            Act::Leave => return Some(End::Apps),
         }
         None
     }
@@ -437,6 +448,7 @@ impl<'s> Running<'s> {
             return;
         }
         self.drawn = true;
+        self.session.curtain = None;
         self.light_at = None;
         front::light(&self.session.root, true);
         let written = front::drawn(&self.session.root, self.identity);
@@ -485,8 +497,26 @@ impl<'s> Running<'s> {
         }
     }
 
+    /// The program's last picture stays on while another one follows.
+    fn cover(&mut self, end: &End) {
+        let look = match end {
+            End::Open(_) => Look::Open,
+            End::Home | End::Apps => Look::Back,
+            End::Exited(_) => return,
+            _ => {
+                self.session.curtain = None;
+                return;
+            }
+        };
+        // Still up: this program never drew.
+        if !self.session.curtain.as_ref().is_some_and(Curtain::up) {
+            self.session.curtain = Curtain::over(&self.session.root, self.child.id(), look);
+        }
+    }
+
     /// End the program: SIGTERM, then SIGKILL.
     pub fn stop(mut self, end: &End) {
+        self.cover(end);
         let limit = match end {
             End::Stopped => STOP_FOR_SHUTDOWN,
             _ => STOP_FOR_NEXT,
@@ -514,8 +544,11 @@ impl<'s> Running<'s> {
         if let Some(app) = self.served.take() {
             self.end_services(app);
         }
-        // The buffer the display falls back to is an old picture: never lit.
-        front::light(&self.session.root, false);
+        // Without the curtain the display falls back to an old picture: never lit.
+        if !self.session.curtain.as_mut().is_some_and(Curtain::free) {
+            self.session.curtain = None;
+            front::light(&self.session.root, false);
+        }
         let leader = self.child.id();
         self.session
             .server

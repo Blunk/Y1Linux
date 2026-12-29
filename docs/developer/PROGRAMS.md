@@ -48,6 +48,8 @@ y2-platform app home --id launcher     # starts with the player from now on; --i
 | `exec`, `args` | The program inside its folder, and its arguments (may be left out). |
 | `permissions` | Since interface 2: `sound`, `network`, `files`, `vibration`, `full_access`. May be left out. |
 
+`icon.png` beside the manifest, a square PNG of 80 to 512 pixels and at most 256 KB, is its picture.
+
 An unknown field is refused, so a typing mistake shows at once. `default`, `power`, `control`, `splash_handoff`,
 `directories` and `logs` are for programs of the image.
 
@@ -93,7 +95,7 @@ JSON lines over a Unix stream socket. The SDK does all of this.
 | program | `{"op":"screen_is_off"}` | It has. |
 | player | `{"event":"screen_on"}` | Show the picture again. |
 | program | `{"op":"keep_awake","on":true}` | Dark, but do not sleep: it plays or copies something. |
-| program | `{"op":"close"}` | End me and go home. |
+| program | `{"op":"close"}` | End me and go home. Better than ending by itself: the last picture stays on until Reborn has drawn (`y2_close` does it). |
 
 With permissions, each answered with one line; ask them on a connection of their own (at most four at a time):
 
@@ -109,7 +111,7 @@ nothing about other programs or the player.
 
 **SIGTERM means: end now.** Save, close the display and exit; after five seconds the player ends the program.
 
-The player owns Power, the idle screen, sleep, low battery and shutdown, and holding Back leaves an app. Do not act
+The player owns Power, the idle screen, sleep, low battery and shutdown, and holding Back (0.8 s) leaves an app. Do not act
 on Power. With full access, everything else about the player comes from `y2-platform` as JSON ([inventory](../../platform/CONTRACT.md)).
 
 ## The player's own devices
