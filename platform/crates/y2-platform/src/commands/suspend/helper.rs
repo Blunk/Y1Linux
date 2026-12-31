@@ -587,7 +587,9 @@ fn marker(root: &Root, pm: &mut dyn Pm, stage: &str) -> Result<(), E> {
 }
 
 /// A return only the SPM maintenance timer woke: proven on this boot, the RTC count unchanged and
-/// the Power count too, unless the key's input device proves no press arrived (`pressed`).
+/// the Power count too, unless the key's input device proves no press arrived (`pressed`). A player
+/// without an RTC driver (the Y1) has no RTC count before or after, which is no wake either; a
+/// missing Power count proves nothing.
 fn timer_only(value: &Receipt, spm: &Map<String, Value>, pressed: Option<bool>) -> bool {
     let (before, after) = (
         value.wake_irqs_before.clone().unwrap_or_default(),
@@ -599,9 +601,8 @@ fn timer_only(value: &Receipt, spm: &Map<String, Value>, pressed: Option<bool>) 
         && spm.get("timer_wake").and_then(Value::as_str) == Some("1")
         && ["power", "rtc"].iter().all(|name| {
             (*name == "power" && pressed == Some(false))
-                || before
-                    .get(*name)
-                    .is_some_and(|b| after.get(*name) == Some(b))
+                || (before.get(*name) == after.get(*name)
+                    && (*name == "rtc" || before.contains_key(*name)))
         })
 }
 

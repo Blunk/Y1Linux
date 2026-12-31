@@ -1413,5 +1413,11 @@ without any voltage change. The same read showed `entries=3 normal=3`, last `wak
   - `vproc_sleep` set back to 1 afterwards (the build default).
 - **Decision for the owner:** keep D7c on. It matches stock, has run 29 apply and restore cycles without a failure,
   and costs nothing measurable. Or turn it off by default as unproven. A current measurement would settle the size.
-- **Open:** the helper's re-entry after a maintenance wake.
+- **The helper's re-entry after a maintenance wake (2026-12-31): fixed in source, not run on a Y1 yet.** The owner
+  saw the screen come on by itself on the idle player, on every release so far. The helper goes back to sleep only
+  when the Power and RTC interrupt counts did not change, and it took a missing count for a changed one. The Y1 has
+  no RTC driver, so every maintenance wake restored Reborn and lit the screen (run 3; run 4's about 93 s awake per
+  wake). A missing RTC count, before and after, now counts as no RTC wake. Test on the owner's Y1, cable out: the
+  screen stays dark past 30 min asleep, the receipt has `maintenance_wakes` of 1 or more, and the centre button
+  wakes the player after that.
 

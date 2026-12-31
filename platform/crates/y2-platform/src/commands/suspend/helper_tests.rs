@@ -745,6 +745,44 @@ fn a_power_press_at_a_timer_return_restores() {
     assert_eq!(p.rpc(), ["sleep_prepare", "sleep_restore"]);
 }
 
+/// A timer return, then a Power return, on a player whose `/proc/interrupts` has only `rows`.
+fn timer_then_power_with_interrupts(rows: fn(i64) -> String) -> (Player, Rc<Cell<i32>>) {
+    let p = Player::new();
+    p.tree.write("/proc/interrupts", &rows(2));
+    let entries = Rc::new(Cell::new(0));
+    let (n, tree) = (entries.clone(), p.tree.clone());
+    p.enter(move || {
+        n.set(n.get() + 1);
+        let timer = n.get() == 1;
+        tree.returned(timer, false);
+        tree.write("/proc/interrupts", &rows(if timer { 2 } else { 3 }));
+        Ok(())
+    });
+    (p, entries)
+}
+
+#[test]
+fn a_timer_return_stays_dark_on_a_player_without_an_rtc() {
+    // The Y1 has no RTC driver: every 30-min maintenance wake lit its screen.
+    let (p, entries) = timer_then_power_with_interrupts(|power| {
+        format!("  70: {power} 0 mt6323 5 Level mtk-pmic-keys\n")
+    });
+    assert_eq!(p.run_sleep(), 0);
+    assert_eq!(entries.get(), 2);
+    let receipt = p.receipt();
+    assert_eq!(receipt["maintenance_wakes"], 1);
+    assert_eq!(receipt["product"]["wake_reason"], "power");
+    assert_eq!(p.rpc(), ["sleep_prepare", "sleep_restore"]);
+}
+
+#[test]
+fn a_timer_return_without_a_power_count_restores() {
+    let (p, entries) = timer_then_power_with_interrupts(|_| String::new());
+    assert_eq!(p.run_sleep(), 0);
+    assert_eq!(entries.get(), 1);
+    assert_eq!(p.rpc(), ["sleep_prepare", "sleep_restore"]);
+}
+
 #[test]
 fn power_press_after_maintenance_read_still_cancels_entry() {
     let p = Player::new();
